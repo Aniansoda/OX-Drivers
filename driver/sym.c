@@ -7,6 +7,7 @@
 #include <linux/kallsyms.h>
 
 #include "sym.h"
+#include "compat.h"
 
 unsigned long (*ox_kallsyms_lookup_name)(const char *name);
 unsigned long ox_do_vfs_ioctl;
@@ -72,12 +73,21 @@ int ox_sym_init(void)
 
 	ox_kallsyms_lookup_name = (void *)kln;
 
+	/*
+	 * do_vfs_ioctl 在 5.11 被删除。
+	 * 只有 perf 方案（4.x/5.4）和 5.10 的 kprobe 方案需要它；
+	 * 5.15+ 走 el0_svc_common，不必需。
+	 */
+#if !OX_USE_KPROBE || !OX_KPROBE_EL0
 	ox_do_vfs_ioctl = ox_kallsyms_lookup_name("do_vfs_ioctl");
 	if (!ox_do_vfs_ioctl || ox_do_vfs_ioctl == (unsigned long)-1)
 	{
 		pr_err("ox: do_vfs_ioctl not found\n");
 		return -ENOENT;
 	}
+#else
+	ox_do_vfs_ioctl = 0;
+#endif
 
 	ox_input_dev_list = (struct list_head *)
 		ox_kallsyms_lookup_name("input_dev_list");

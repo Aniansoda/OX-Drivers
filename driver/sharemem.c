@@ -15,6 +15,7 @@
 #include "sharemem.h"
 #include "process.h"
 #include "perf.h"
+#include "kprobe.h"
 
 static const char ox_vrfy[2] = "1";
 
@@ -120,8 +121,12 @@ ssize_t ox_shared_read(struct file *file, char __user *buf, size_t count,
 	ox_vertical = 1;
 	ox_shared[OX_OFF_STATE] = OX_STATE_OK;
 
-	/* 激活完成，断点不再需要，停掉以减少系统开销 */
+	/* 激活完成，探针不再需要，停掉以减少系统开销 */
+#if OX_USE_KPROBE
+	ox_kprobe_quiet();
+#else
 	ox_perf_quiet();
+#endif
 
 	return 0;
 }

@@ -54,9 +54,10 @@ jobs:
             mode: full
             zero_versions: "1"
 
-          - name: ox-6.6.66
-            kernel_version: "6.6.66"
-            ref: android15-6.6.66_r00
+          - name: ox-6.6.118
+            kernel_version: "6.6.118"
+            ref: android15-6.6.118_r00
+            localversion: "-android15-8-gb1422e39c313-abogki552867473-4k"
             config: gki_defconfig
             cc: "LLVM=-18"
             llvmver: "18"
@@ -198,6 +199,11 @@ jobs:
         run: |
           cd kernel-src
           make ARCH=arm64 ${{ matrix.cc }} CROSS_COMPILE=aarch64-linux-gnu- ${{ matrix.config }}
+          LV="${{ matrix.localversion }}"
+          if [ -n "$LV" ]; then
+            ./scripts/config --set-str CONFIG_LOCALVERSION "$LV" --disable CONFIG_LOCALVERSION_AUTO
+            echo "强制 LOCALVERSION = $LV"
+          fi
 
       - name: Enable required configs
         run: |

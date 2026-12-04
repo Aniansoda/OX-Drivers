@@ -89,4 +89,32 @@ extern u64 *ox_kimage_voffset;
 #define OX_USE_ANON_GETFILE 0
 #endif
 
+/* fd 下发机制：4.x/5.4 用 perf 硬件断点，5.10+ 用 kprobe
+ *   4.9 / 4.14 / 4.19 / 5.4   perf HW_BREAKPOINT_X  on do_vfs_ioctl
+ *   5.10                      kprobe               on do_vfs_ioctl
+ *   5.15 / 6.1 / 6.6          kprobe               on el0_svc_common
+ * do_vfs_ioctl 在 5.11 被删除，5.15+ 必须换 el0_svc_common。
+ */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
+#define OX_USE_KPROBE 1
+#else
+#define OX_USE_KPROBE 0
 #endif
+
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 15, 0)
+#define OX_KPROBE_EL0 1
+#else
+#define OX_KPROBE_EL0 0
+#endif
+
+#if OX_KPROBE_EL0
+#define OX_KPROBE_TARGET_1 "el0_svc_common"
+#define OX_KPROBE_TARGET_2 "el0_svc"
+#define OX_KPROBE_TARGET_3 "invoke_syscall"
+#else
+#define OX_KPROBE_TARGET_1 "do_vfs_ioctl"
+#define OX_KPROBE_TARGET_2 "ksys_ioctl"
+#define OX_KPROBE_TARGET_3 "__arm64_sys_ioctl"
+#endif
+
+#endif /* _OX_COMPAT_H_ */

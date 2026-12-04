@@ -14,6 +14,7 @@
 #include "process.h"
 #include "touch.h"
 #include "perf.h"
+#include "kprobe.h"
 #include "sharemem.h"
 #include "hide.h"
 #include "ioctl.h"
@@ -59,14 +60,24 @@ static int __init ox_init(void)
 	if (ret)
 		return ret;
 
+#if OX_USE_KPROBE
+	ret = ox_kprobe_install();
+	if (ret)
+		pr_warn("ox: kprobe install failed (%d)\n", ret);
+#else
 	ret = ox_perf_install();
 	if (ret)
 		pr_warn("ox: perf breakpoint install failed (%d)\n", ret);
+#endif
 
 	ret = ox_shared_alloc();
 	if (ret)
 	{
+#if OX_USE_KPROBE
+		ox_kprobe_remove();
+#else
 		ox_perf_remove();
+#endif
 		return ret;
 	}
 
@@ -77,7 +88,11 @@ static int __init ox_init(void)
 
 static void __exit ox_exit(void)
 {
+#if OX_USE_KPROBE
+	ox_kprobe_remove();
+#else
 	ox_perf_remove();
+#endif
 	ox_unbind_pid();
 	ox_shared_free();
 }
