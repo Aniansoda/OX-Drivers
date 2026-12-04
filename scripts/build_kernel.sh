@@ -25,7 +25,7 @@ OUTDIR="${2:-$(pwd)/out}"
 JOBS="${JOBS:-$(nproc)}"
 ARCH=arm64
 CROSS="${CROSS_COMPILE:-aarch64-linux-gnu-}"
-CC_BIN="${CC:-gcc}"
+CC_BIN="${CC:-${CROSS}gcc}"
 
 # 版本 -> 主版本号（4.9 -> 4.9, 6.18 -> 6.18）
 KMAJOR="$(echo "$KVER" | cut -d. -f1-2)"
@@ -76,9 +76,13 @@ fi
 # 老内核用新 GCC 会因 -Werror 挂掉
 make ARCH=$ARCH CROSS_COMPILE=$CROSS olddefconfig >/dev/null
 
-echo "==> modules_prepare"
-make -j"$JOBS" ARCH=$ARCH CROSS_COMPILE=$CROSS CC="$CC_BIN" \
-	modules_prepare >/dev/null 2>&1
+echo "==> modules_prepare (CC=$CC_BIN)"
+if ! make -j"$JOBS" ARCH=$ARCH CROSS_COMPILE=$CROSS CC="$CC_BIN" \
+	modules_prepare > /tmp/prepare-${KVER}.log 2>&1; then
+	echo "!! modules_prepare 失败，尾部日志:"
+	tail -40 /tmp/prepare-${KVER}.log
+	exit 1
+fi
 
 # modules_prepare 不生成 Module.symvers，modpost 会告警；
 # 这里补一个空的避免构建中断
@@ -99,8 +103,9 @@ make ARCH=$ARCH CROSS_COMPILE=$CROSS olddefconfig >/dev/null
 # ---------- 4. 构建模块 ----------
 echo "==> 构建模块"
 if ! make -j"$JOBS" ARCH=$ARCH CROSS_COMPILE=$CROSS CC="$CC_BIN" \
-	M=drivers/ox KCFLAGS="-Wno-error" modules; then
-	echo "!! 构建失败: linux-${KVER}"
+	M=drivers/ox KCFLAGS="-Wno-error" modules > /tmp/build-${KVER}.log 2>&1; then
+	echo "!! 构建失败: linux-${KVER}，尾部日志:"
+	tail -60 /tmp/build-${KVER}.log
 	exit 1
 fi
 

@@ -436,19 +436,19 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "4.9.186",   ver: "4.9.186",   cc: "gcc-10" }
-          - { name: "4.14.117",  ver: "4.14.117",  cc: "gcc-10" }
-          - { name: "4.14.180",  ver: "4.14.180",  cc: "gcc-10" }
-          - { name: "4.14.186",  ver: "4.14.186",  cc: "gcc-10" }
-          - { name: "4.19.81",   ver: "4.19.81",   cc: "gcc-10" }
-          - { name: "4.19.113",  ver: "4.19.113",  cc: "gcc-10" }
-          - { name: "4.19.157",  ver: "4.19.157",  cc: "gcc-10" }
-          - { name: "4.19.191",  ver: "4.19.191",  cc: "gcc-10" }
-          - { name: "5.4.61",    ver: "5.4.61",    cc: "gcc-10" }
-          - { name: "5.4.86",    ver: "5.4.86",    cc: "gcc-10" }
-          - { name: "5.4.147",   ver: "5.4.147",   cc: "gcc-10" }
-          - { name: "5.4.210",   ver: "5.4.210",   cc: "gcc-10" }
-          - { name: "5.4.233",   ver: "5.4.233",   cc: "gcc-10" }
+          - { name: "4.9.186",   ver: "4.9.186",   cc: "aarch64-linux-gnu-gcc-10" }
+          - { name: "4.14.117",  ver: "4.14.117",  cc: "aarch64-linux-gnu-gcc-10" }
+          - { name: "4.14.180",  ver: "4.14.180",  cc: "aarch64-linux-gnu-gcc-10" }
+          - { name: "4.14.186",  ver: "4.14.186",  cc: "aarch64-linux-gnu-gcc-10" }
+          - { name: "4.19.81",   ver: "4.19.81",   cc: "aarch64-linux-gnu-gcc-10" }
+          - { name: "4.19.113",  ver: "4.19.113",  cc: "aarch64-linux-gnu-gcc-10" }
+          - { name: "4.19.157",  ver: "4.19.157",  cc: "aarch64-linux-gnu-gcc-10" }
+          - { name: "4.19.191",  ver: "4.19.191",  cc: "aarch64-linux-gnu-gcc-10" }
+          - { name: "5.4.61",    ver: "5.4.61",    cc: "aarch64-linux-gnu-gcc-10" }
+          - { name: "5.4.86",    ver: "5.4.86",    cc: "aarch64-linux-gnu-gcc-10" }
+          - { name: "5.4.147",   ver: "5.4.147",   cc: "aarch64-linux-gnu-gcc-10" }
+          - { name: "5.4.210",   ver: "5.4.210",   cc: "aarch64-linux-gnu-gcc-10" }
+          - { name: "5.4.233",   ver: "5.4.233",   cc: "aarch64-linux-gnu-gcc-10" }
 
     name: legacy-${{ matrix.name }}
 
