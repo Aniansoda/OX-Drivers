@@ -15,10 +15,6 @@ name: build-ox-ko
 on:
   workflow_dispatch:
     inputs:
-      only:
-        description: '只构建指定 name（留空=全部）'
-        required: false
-        default: ''
   push:
     branches: [ main, master ]
     paths:
@@ -35,7 +31,6 @@ jobs:
   # AOSP r00 分支（wind 编译方式 + 0CRC）
   # ==================================================================
   build-aosp:
-    if: ${{ github.event.inputs.only == '' || contains(github.event.inputs.only, 'aosp') || contains(github.event.inputs.only, '5.10') || contains(github.event.inputs.only, '5.15') || contains(github.event.inputs.only, '6.') }}
     runs-on: ubuntu-22.04
     strategy:
       fail-fast: false
@@ -436,7 +431,6 @@ jobs:
   # 原有 OX 版本（4.9 / 4.14 / 4.19 / 5.4）—— kernel.org tarball
   # ==================================================================
   build-legacy:
-    if: ${{ github.event.inputs.only == '' || contains(github.event.inputs.only, 'legacy') || contains(github.event.inputs.only, '4.') || contains(github.event.inputs.only, '5.4') }}
     runs-on: ubuntu-22.04
     strategy:
       fail-fast: false
