@@ -1,0 +1,124 @@
+/*
+ * entry.c —— 模块入口、全局变量与 file_operations
+ *
+ * 对应原 .init.text（836 字节）与 .exit.text（4 字节，空实现）。
+ *
+ * 初始化顺序（与原汇编一致）：
+ *   1) 暴力定位 kallsyms_lookup_name
+ *   2) 查 do_vfs_ioctl 与 input_dev_list
+ *   3) 在 do_vfs_ioctl 上挂 8 个执行断点（fd 下发通道）
+ *   4) kmalloc 一页共享内存并置 PageReserved
+ *   5) 把模块自己从链表和 sysfs 摘掉
+ */
+
+#include <linux/module.h>
+#include <linux/kernel.h>
+#include <linux/init.h>
+#include <linux/fs.h>
+#include <linux/mutex.h>
+#include <linux/slab.h>
+
+#include "comm.h"
+#include "compat.h"
+#include "sym.h"
+#include "memory.h"
+#include "process.h"
+#include "touch.h"
+#include "perf.h"
+#include "sharemem.h"
+#include "hide.h"
+#include "ioctl.h"
+
+/* ------------------------------------------------------------------ */
+/* 全局状态定义（原 .bss / .data）                                     */
+/* ------------------------------------------------------------------ */
+
+int ox_vertical;
+int ox_msg;
+
+struct mm_struct *ox_mm;
+u8 *ox_shared;
+struct input_dev *ox_touch_dev;
+
+struct mutex ox_touch_lock;
+struct mutex ox_coord_lock;
+
+int ox_touch_x;
+int ox_touch_y;
+u8 ox_touch_down;
+int ox_touch_slot;
+
+char ox_name_buf[50];
+char ox_tc[44];
+char ox_cm[40];
+char ox_mb[24];
+
+int ox_fd = -1;
+
+/* ------------------------------------------------------------------ */
+/* file_operations                                                     */
+/* ------------------------------------------------------------------ */
+
+/*
+ * 原 my_fops（.data 0x10，240 字节）只填了三个回调：
+ *   .read           = read      (0x1080)
+ *   .unlocked_ioctl = dispatch  (0x0620)
+ *   .mmap           = reshare   (0x113c)
+ * owner 指向 __this_module。
+ */
+const struct file_operations ox_fops = {
+	.owner = THIS_MODULE,
+	.read = ox_shared_read,
+	.unlocked_ioctl = ox_ioctl,
+	.compat_ioctl = ox_compat_ioctl,
+	.mmap = ox_shared_mmap,
+};
+
+/* ------------------------------------------------------------------ */
+/* init / exit                                                         */
+/* ------------------------------------------------------------------ */
+
+static int __init ox_init(void)
+{
+	int ret;
+
+	mutex_init(&ox_touch_lock);
+	mutex_init(&ox_coord_lock);
+
+	/* 1) 符号解析 */
+	ret = ox_sym_init();
+	if (ret)
+		return ret;
+
+	/* 2) 断点（失败不致命，驱动仍可 mmap/read 激活） */
+	ret = ox_perf_install();
+	if (ret)
+		pr_warn("ox: perf breakpoint install failed (%d)\n", ret);
+
+	/* 3) 共享页 */
+	ret = ox_shared_alloc();
+	if (ret)
+	{
+		ox_perf_remove();
+		return ret;
+	}
+
+	/* 4) 自隐藏 */
+	ox_hide_module();
+
+	return 0;
+}
+
+static void __exit ox_exit(void)
+{
+	ox_perf_remove();
+	ox_shared_free();
+}
+
+module_init(ox_init);
+module_exit(ox_exit);
+
+MODULE_LICENSE("GPL");
+MODULE_AUTHOR("XiYue");
+MODULE_DESCRIPTION("XiYue");
+MODULE_VERSION("1.0");

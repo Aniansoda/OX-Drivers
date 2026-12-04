@@ -1,0 +1,10 @@
+out/
+dist/
+ko/
+*.ko
+*.o
+*.cmd
+*.mod
+*.mod.c
+__pycache__/
+*.pyc

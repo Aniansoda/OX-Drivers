@@ -1,0 +1,22 @@
+config OX_DRIVER
+	tristate "OX Kernel Driver"
+	default y
+	help
+	  Android kernel driver for process memory access, module base
+	  lookup and multi-touch injection. Device fd is handed out via
+	  a do_vfs_ioctl hardware breakpoint, so no /dev node is created
+	  and the module hides itself after init.
+
+	  If unsure, say N.
+
+config OX_TOUCH_LAYOUT
+	int "Touch request layout (0=legacy 4.x/5.4, 1=modern 5.10+)"
+	depends on OX_DRIVER
+	range 0 1
+	default 0
+	help
+	  Legacy: { u8 action; u32 x; u32 y; } packed
+	  Modern: { u32 x; u32 y; u8 action; }
+
+	  compat.h 会按内核版本自动选择；这里显式覆盖时优先。
+	  也可以在 make 命令行传 OX_TOUCH_LAYOUT=0/1。

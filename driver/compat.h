@@ -1,0 +1,96 @@
+/* compat.h —— 4.9 ~ 6.18 内核版本兼容层 */
+
+#ifndef _OX_COMPAT_H_
+#define _OX_COMPAT_H_
+
+#include <linux/version.h>
+#include <linux/mm.h>
+#include <linux/types.h>
+
+extern phys_addr_t *ox_memstart_addr;
+extern u64 *ox_kimage_voffset;
+
+#define OX_MEMSTART (ox_memstart_addr ? *ox_memstart_addr : 0)
+#define OX_KIMAGE_VOFFSET (ox_kimage_voffset ? *ox_kimage_voffset : 0)
+
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
+#define OX_PAGE_OFFSET      0xffffff8000000000UL
+#define OX_PTE_ADDR_MASK    0x7ffffff000UL
+#else
+#define OX_PAGE_OFFSET      0xffffffc000000000UL
+#define OX_PTE_ADDR_MASK    0x3ffffff000UL
+#endif
+
+#if defined(CONFIG_ARM64_PA_BITS_52) || \
+	(defined(CONFIG_ARM64_PA_BITS) && CONFIG_ARM64_PA_BITS == 52)
+#define OX_PA_BITS_52 1
+#else
+#define OX_PA_BITS_52 0
+#endif
+
+#define OX_PTE_VALID_BIT    (1UL << 10)
+
+#define OX_PGD_INDEX(va)    (((va) >> 30) & 0x1ffUL)
+#define OX_PMD_INDEX(va)    (((va) >> 21) & 0x1ffUL)
+#define OX_PTE_INDEX(va)    (((va) >> 12) & 0x1ffUL)
+
+#ifndef OX_TOUCH_LAYOUT
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
+#define OX_TOUCH_LAYOUT 1
+#else
+#define OX_TOUCH_LAYOUT 0
+#endif
+#endif
+
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 11, 0)
+#define OX_CLEAR_RESERVED(page) ClearPageReserved(page)
+#else
+#define OX_CLEAR_RESERVED(page) clear_bit(PG_reserved, &(page)->flags)
+#endif
+
+#define OX_ANON_FD(name, fops, priv, flags) \
+	anon_inode_getfd(name, fops, priv, flags)
+
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 0, 0)
+#define OX_ACCESS_OK(type, addr, size) access_ok(addr, size)
+#else
+#define OX_ACCESS_OK(type, addr, size) access_ok(type, addr, size)
+#endif
+
+#if defined(CONFIG_HARDENED_USERCOPY)
+#define OX_CHECK_OBJECT_SIZE(ptr, n, to_user) \
+	__check_object_size(ptr, n, to_user)
+#else
+#define OX_CHECK_OBJECT_SIZE(ptr, n, to_user) do { } while (0)
+#endif
+
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 1, 0)
+#define OX_HAVE_VMA_ITER 1
+#else
+#define OX_HAVE_VMA_ITER 0
+#endif
+
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 8, 0)
+#include <linux/mmap_lock.h>
+#define ox_mmap_read_lock(mm)   mmap_read_lock(mm)
+#define ox_mmap_read_unlock(mm) mmap_read_unlock(mm)
+#else
+#define ox_mmap_read_lock(mm)   down_read(&(mm)->mmap_sem)
+#define ox_mmap_read_unlock(mm) up_read(&(mm)->mmap_sem)
+#endif
+
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 1, 0)
+#define OX_PERF_CREATE(attr, cpu, task, handler) \
+	perf_event_create_kernel_counter(attr, cpu, task, handler, NULL)
+#else
+#define OX_PERF_CREATE(attr, cpu, task, handler) \
+	perf_event_create_kernel_counter(attr, cpu, task, handler)
+#endif
+
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
+#define OX_USE_ANON_GETFILE 1
+#else
+#define OX_USE_ANON_GETFILE 0
+#endif
+
+#endif

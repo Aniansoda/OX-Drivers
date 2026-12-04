@@ -1,0 +1,552 @@
+name: build-ox-ko
+
+# OX 驱动构建，逻辑对齐 Wind_drivers/.github/workflows/main.yml：
+#   - AOSP kernel/common 的 r00 分支
+#   - LLVM 交叉编译（5.10/5.15 用 14，6.1 用 17，6.6 用 18，6.12 用 19，6.18 用 21）
+#   - gki_defconfig + 关 LTO/CFI/WERROR
+#   - full 模式（5.10/5.15）编出 vmlinux.symvers，modpost 模式（6.x）只跑 modpost
+#   - 0CRC 方案：编完用 tools/zero_versions.py 把 __versions 段长度清零
+#
+# 版本覆盖：
+#   原有 OX 版本  4.9 / 4.14 / 4.19 / 5.4      —— legacy 任务，kernel.org tarball
+#   新增对齐版本  5.10.198 / 5.15.149 / 6.1     —— AOSP r00，wind 方式
+#                6.6.66 / 6.12.58 / 6.18.21    —— AOSP r00，wind 方式
+
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: '只构建指定 name（留空=全部）'
+        required: false
+        default: ''
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'driver/**'
+      - 'tools/**'
+      - '.github/workflows/build-ox.yml'
+
+env:
+  ARCH: arm64
+  CROSS_COMPILE: aarch64-linux-gnu-
+
+jobs:
+  # ==================================================================
+  # AOSP r00 分支（wind 编译方式 + 0CRC）
+  # ==================================================================
+  build-aosp:
+    if: ${{ github.event.inputs.only == '' || contains(github.event.inputs.only, 'aosp') || contains(github.event.inputs.only, '5.10') || contains(github.event.inputs.only, '5.15') || contains(github.event.inputs.only, '6.') }}
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: android12-5.10.198
+            kernel_version: "5.10.198"
+            urls: >-
+              https://android.googlesource.com/kernel/common
+              https://mirrors.tuna.tsinghua.edu.cn/git/AOSP/kernel/common.git
+            ref: android12-5.10.198_r00
+            zero_versions: "1"
+            config: gki_defconfig
+            cc: "LLVM=1"
+            llvmver: "14"
+            llvm_unprefixed: "1"
+            no_lto: "1"
+            mode: full
+
+          - name: android13-5.15.149
+            kernel_version: "5.15.149"
+            urls: >-
+              https://android.googlesource.com/kernel/common
+              https://github.com/aosp-mirror/kernel_common.git
+              https://mirrors.tuna.tsinghua.edu.cn/git/AOSP/kernel/common.git
+            ref: android13-5.15.149_r00
+            zero_versions: "1"
+            config: gki_defconfig
+            cc: "LLVM=1"
+            llvmver: "14"
+            llvm_unprefixed: "1"
+            no_lto: "1"
+            mode: full
+
+          - name: android14-6.1
+            kernel_version: ""
+            urls: >-
+              https://github.com/aosp-mirror/kernel_common.git
+              https://android.googlesource.com/kernel/common
+            ref: android14-6.1
+            zero_versions: "1"
+            config: gki_defconfig
+            cc: "LLVM=-17"
+            llvmver: "17"
+            mode: modpost
+
+          - name: android15-6.6.66
+            kernel_version: "6.6.66"
+            urls: >-
+              https://github.com/aosp-mirror/kernel_common.git
+              https://android.googlesource.com/kernel/common
+            ref: android15-6.6.66_r00
+            zero_versions: "1"
+            config: gki_defconfig
+            cc: "LLVM=-18"
+            llvmver: "18"
+            mode: modpost
+
+          - name: android16-6.12.58
+            kernel_version: "6.12.58"
+            urls: >-
+              https://android.googlesource.com/kernel/common
+              https://github.com/aosp-mirror/kernel_common.git
+              https://mirrors.tuna.tsinghua.edu.cn/git/AOSP/kernel/common.git
+            ref: android16-6.12.58_r00
+            zero_versions: "1"
+            config: gki_defconfig
+            cc: "LLVM=-19"
+            llvmver: "19"
+            mode: modpost
+
+          - name: android17-6.18.21
+            kernel_version: "6.18.21"
+            urls: >-
+              https://android.googlesource.com/kernel/common
+              https://mirrors.tuna.tsinghua.edu.cn/git/AOSP/kernel/common.git
+            sha: f957accaf5634f841071adb4f35286ef2779d5b1
+            zero_versions: "1"
+            config: gki_defconfig
+            cc: "LLVM=-21"
+            llvmver: "21"
+            mode: modpost
+
+    name: aosp-${{ matrix.name }}
+
+    steps:
+      - name: Checkout driver source
+        uses: actions/checkout@v4
+
+      - name: Add swap
+        run: |
+          if [ ! -f /swapfile ]; then
+            sudo fallocate -l 8G /swapfile || sudo dd if=/dev/zero of=/swapfile bs=1M count=8192
+            sudo chmod 600 /swapfile
+            sudo mkswap /swapfile > /dev/null
+            sudo swapon /swapfile
+          fi
+          free -m
+          swapon --show || true
+          df -h / | tail -1
+
+      - name: Fix apt (mirrorlist + DNS + IPv4-only)
+        run: |
+          set -x
+          sudo rm -f /etc/apt/apt-mirrors.txt
+          sudo rm -f /etc/apt/apt.conf.d/*mirror* 2>/dev/null || true
+          sudo rm -f /etc/apt/apt.conf.d/*proxy*  2>/dev/null || true
+          sudo rm -rf /etc/apt/sources.list.d/*
+          sudo tee /etc/apt/sources.list >/dev/null <<'EOF'
+          deb http://archive.ubuntu.com/ubuntu jammy main restricted universe multiverse
+          deb http://archive.ubuntu.com/ubuntu jammy-updates main restricted universe multiverse
+          deb http://archive.ubuntu.com/ubuntu jammy-backports main restricted universe multiverse
+          deb http://security.ubuntu.com/ubuntu jammy-security main restricted universe multiverse
+          EOF
+          echo -e "nameserver 8.8.8.8\nnameserver 1.1.1.1" | sudo tee /etc/resolv.conf
+          sudo sysctl -w net.ipv6.conf.all.disable_ipv6=1    || true
+          sudo sysctl -w net.ipv6.conf.default.disable_ipv6=1 || true
+          sudo sysctl -w net.ipv6.conf.eth0.disable_ipv6=1   || true
+          sudo sed -i '/^precedence ::ffff:0:0\/96/d' /etc/gai.conf 2>/dev/null || \
+            sudo sh -c 'echo "# gai" > /etc/gai.conf'
+          echo 'precedence ::ffff:0:0/96  100' | sudo tee -a /etc/gai.conf
+          sudo tee /etc/apt/apt.conf.d/99ox-ci >/dev/null <<'EOF'
+          Acquire::ForceIPv4 "true";
+          Acquire::Retries "8";
+          Acquire::http::Timeout "60";
+          Acquire::https::Timeout "60";
+          EOF
+          sudo apt-get clean
+          sudo apt-get -o Acquire::ForceIPv4=true -o Acquire::Retries=8 update
+
+      - name: Install cross toolchain
+        run: |
+          APT_OPTS="-o Acquire::ForceIPv4=true -o Acquire::Retries=8 -o Acquire::http::Timeout=60"
+          PKGS="gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu bc flex bison libssl-dev libelf-dev dwarves libdwarf-dev kmod wget curl gnupg ca-certificates python3"
+          if sudo apt-get $APT_OPTS install -y --no-install-recommends $PKGS; then
+            echo "[OK] 官方源(IPv4)安装成功"
+          else
+            sudo sed -i \
+              -e 's|http://archive.ubuntu.com/ubuntu|https://mirrors.tuna.tsinghua.edu.cn/ubuntu|g' \
+              -e 's|http://security.ubuntu.com/ubuntu|https://mirrors.tuna.tsinghua.edu.cn/ubuntu|g' \
+              /etc/apt/sources.list
+            sudo apt-get $APT_OPTS clean
+            sudo apt-get $APT_OPTS update || true
+            if sudo apt-get $APT_OPTS install -y --no-install-recommends $PKGS; then
+              echo "[OK] 清华源安装成功"
+            else
+              sudo sed -i 's|https://mirrors.tuna.tsinghua.edu.cn/ubuntu|https://mirrors.aliyun.com/ubuntu|g' /etc/apt/sources.list
+              sudo apt-get $APT_OPTS clean
+              sudo apt-get $APT_OPTS update || true
+              sudo apt-get $APT_OPTS install -y --no-install-recommends $PKGS
+              echo "[OK] 阿里云源安装成功"
+            fi
+          fi
+          wget -4 -qO /tmp/llvm.sh --tries=8 --timeout=60 --waitretry=5 https://apt.llvm.org/llvm.sh
+          chmod +x /tmp/llvm.sh
+          if [ -n "${{ matrix.llvmver }}" ]; then
+            sudo /tmp/llvm.sh "${{ matrix.llvmver }}" all
+          fi
+
+      - name: Expose unprefixed LLVM tools
+        if: ${{ matrix.llvm_unprefixed == '1' }}
+        run: |
+          V="${{ matrix.llvmver }}"
+          BIN="/usr/lib/llvm-$V/bin"
+          if [ ! -d "$BIN" ]; then
+            echo "!! 找不到 $BIN"; ls -d /usr/lib/llvm-* || true; exit 1
+          fi
+          sudo mkdir -p /usr/local/llvm-shim
+          for t in clang clang++ ld.lld lld llvm-ar llvm-nm llvm-objcopy llvm-objdump \
+                   llvm-readelf llvm-strip llvm-size llvm-ranlib llvm-as llvm-dis \
+                   llvm-link llvm-addr2line llvm-profdata; do
+            [ -x "$BIN/$t" ] && sudo ln -sf "$BIN/$t" "/usr/local/llvm-shim/$t" || echo "  跳过 $t"
+          done
+          echo "/usr/local/llvm-shim" >> "$GITHUB_PATH"
+
+      - name: Clone kernel source
+        run: |
+          SHA="${{ matrix.sha }}"
+          REF="${{ matrix.ref }}"
+          ok=0
+          for u in ${{ matrix.urls }}; do
+            echo "===== 源: $u ====="
+            for i in 1 2 3; do
+              rm -rf kernel-src
+              if [ -n "$SHA" ]; then
+                git init -q kernel-src
+                git -C kernel-src remote add origin "$u"
+                if timeout 900 git -C kernel-src -c http.version=HTTP/1.1 \
+                     -c http.postBuffer=524288000 fetch --depth 1 origin "$SHA"; then
+                  git -C kernel-src checkout -q FETCH_HEAD && ok=1
+                fi
+              else
+                if timeout 900 git -c http.version=HTTP/1.1 -c http.postBuffer=524288000 \
+                     clone --depth 1 --branch "$REF" "$u" kernel-src; then
+                  ok=1
+                fi
+              fi
+              [ "$ok" = "1" ] && break
+              echo "  第 $i 次失败，退避 $((i * 15))s"; sleep $((i * 15))
+            done
+            [ "$ok" = "1" ] && { echo "拉取成功: $u"; break; }
+          done
+          [ "$ok" = "1" ] || { echo "!! 所有源都失败"; exit 1; }
+
+          GOT=$(awk -F'= *' '/^VERSION /{a=$2} /^PATCHLEVEL /{b=$2} /^SUBLEVEL /{c=$2} END{print a"."b"."c}' kernel-src/Makefile)
+          echo "源码版本: $GOT"
+          git -C kernel-src log --oneline -1
+          WANT="${{ matrix.kernel_version }}"
+          if [ -n "$WANT" ] && [ "$GOT" != "$WANT" ]; then
+            echo "!! 版本不符：期望 $WANT，实际 $GOT"; exit 1
+          fi
+
+      - name: Configure kernel
+        run: |
+          cd kernel-src
+          make ARCH=arm64 ${{ matrix.cc }} CROSS_COMPILE=aarch64-linux-gnu- ${{ matrix.config }}
+
+      - name: Enable required configs
+        run: |
+          cd kernel-src
+          ./scripts/config \
+            --enable CONFIG_PERF_EVENTS \
+            --enable CONFIG_HW_BREAKPOINT \
+            --enable CONFIG_INPUT \
+            --enable CONFIG_INPUT_MT \
+            --enable CONFIG_INPUT_EVDEV \
+            --disable CONFIG_AUTOFDO_CLANG \
+            --disable CONFIG_DEBUG_INFO_BTF \
+            --disable CONFIG_DEBUG_INFO_BTF_MODULES \
+            --disable CONFIG_HEADERS_INSTALL \
+            --disable CONFIG_GENDWARFKSYMS \
+            --disable CONFIG_MEM_ALLOC_PROFILING \
+            --disable CONFIG_WERROR \
+            --disable CONFIG_TRIM_UNUSED_KSYMS \
+            --set-str CONFIG_UNUSED_KSYMS_WHITELIST "" \
+            --disable CONFIG_MODULE_SIG_PROTECT \
+            --set-str CONFIG_MODULE_SIG_PROTECT_LIST "" \
+            || true
+
+          if [ "${{ matrix.no_lto }}" = "1" ]; then
+            ./scripts/config \
+              --disable CONFIG_LTO \
+              --disable CONFIG_LTO_CLANG \
+              --disable CONFIG_LTO_CLANG_THIN \
+              --disable CONFIG_LTO_CLANG_FULL \
+              --disable CONFIG_CFI_CLANG \
+              --disable CONFIG_CFI_ICALL_NORMALIZE_INTEGERS \
+              || true
+          fi
+
+          make ARCH=arm64 ${{ matrix.cc }} CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+
+          grep -q '^CONFIG_TRIM_UNUSED_KSYMS=y' .config && { echo "::error::TRIM_UNUSED_KSYMS 还是 y"; exit 1; } || true
+          grep -q '^CONFIG_MODULE_SIG_PROTECT=y' .config && { echo "::error::MODULE_SIG_PROTECT 还是 y"; exit 1; } || true
+          echo "== 关键配置 =="
+          grep -E "^CONFIG_(LTO|CFI_CLANG|WERROR|PERF_EVENTS|HW_BREAKPOINT|INPUT_MT|MODVERSIONS)[= ]" .config || true
+
+      - name: Prepare kernel modules
+        run: |
+          cd kernel-src
+          make ARCH=arm64 ${{ matrix.cc }} CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" -O modules_prepare \
+            > /tmp/prepare.log 2>&1 \
+            || { echo "=== prepare FAILED, tail 120 ==="; tail -120 /tmp/prepare.log; exit 1; }
+
+      - name: Get Module.symvers
+        run: |
+          cd kernel-src
+          if [ "${{ matrix.mode }}" = "full" ]; then
+            make ARCH=arm64 ${{ matrix.cc }} CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" modules \
+              || echo "!! 完整构建非零退出，先看有没有 symvers"
+            if [ -s vmlinux.symvers ]; then
+              cp vmlinux.symvers Module.symvers; echo "取自 vmlinux.symvers"
+            elif [ -s Module.symvers ]; then
+              echo "取自根 Module.symvers"
+            else
+              echo "!! 没有产出 symvers"; exit 1
+            fi
+          else
+            make ARCH=arm64 ${{ matrix.cc }} CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" modpost
+            test -s vmlinux.symvers
+            cp vmlinux.symvers Module.symvers
+          fi
+          test -s Module.symvers
+          wc -l Module.symvers
+          grep -E "module_layout" Module.symvers || echo "!! module_layout 不在 Module.symvers"
+
+      - name: Verify kernel source set
+        run: |
+          missing=0
+          for f in comm.h compat.h entry.c sym.c memory.c process.c touch.c perf.c sharemem.c hide.c ioctl.c util.c Makefile Kconfig; do
+            [ -f "driver/$f" ] || { echo "::error::缺少 driver/$f"; missing=1; }
+          done
+          exit $missing
+
+      - name: Build ox module
+        run: |
+          mkdir -p kernel-src/drivers/ox
+          cp -r driver/* kernel-src/drivers/ox/
+          cd kernel-src
+          grep -q "drivers/ox/Kconfig" drivers/Kconfig || echo 'source "drivers/ox/Kconfig"' >> drivers/Kconfig
+          grep -q "drivers/ox/" drivers/Makefile || echo 'obj-$(CONFIG_OX_DRIVER) += ox/' >> drivers/Makefile
+          ./scripts/config --enable CONFIG_OX_DRIVER
+          make ARCH=arm64 ${{ matrix.cc }} CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+          make ARCH=arm64 ${{ matrix.cc }} CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" M=drivers/ox modules
+          ls -lh drivers/ox/ox.ko
+
+      - name: Zero __versions (no-CRC route)
+        if: matrix.zero_versions
+        run: |
+          cd kernel-src
+          KM=drivers/ox/ox.ko
+          python3 ../tools/zero_versions.py "$KM"
+          python3 - "$KM" <<'PY'
+          import struct, sys
+          p = sys.argv[1]
+          d = open(p, 'rb').read()
+          shoff = struct.unpack_from('<Q', d, 0x28)[0]
+          es = struct.unpack_from('<H', d, 0x3A)[0]
+          n = struct.unpack_from('<H', d, 0x3C)[0]
+          si = struct.unpack_from('<H', d, 0x3E)[0]
+          so = struct.unpack_from('<Q', d, shoff + si * es + 24)[0]
+          ss = struct.unpack_from('<Q', d, shoff + si * es + 32)[0]
+          nm = d[so:so + ss]
+          secs = {}
+          for k in range(n):
+              o = shoff + k * es
+              no = struct.unpack_from('<I', d, o)[0]
+              secs[nm[no:nm.index(b'\0', no)].decode('latin1')] = (
+                  struct.unpack_from('<Q', d, o + 24)[0],
+                  struct.unpack_from('<Q', d, o + 32)[0])
+          left = {k: v[1] for k, v in secs.items()
+                  if (k == '__versions' or k.endswith('version_ext_crcs')
+                      or k.endswith('version_ext_names')) and v[1] != 0}
+          if left:
+              raise SystemExit('::error::段还没清零: %s' % left)
+          off, size = secs['.modinfo']
+          vm = [x for x in d[off:off + size].split(b'\0') if x.startswith(b'vermagic=')]
+          if not vm:
+              raise SystemExit('::error::.modinfo 里没有 vermagic')
+          tail = vm[0].split(b' ', 1)[1] if b' ' in vm[0] else b''
+          if b'modversions' not in tail or not tail.endswith(b'aarch64'):
+              raise SystemExit('::error::vermagic 尾巴不对: [%s]' % tail.decode())
+          print('[OK] __versions 全 0')
+          print('      %s' % vm[0].decode())
+          PY
+
+      - name: Show module info
+        run: |
+          KM=kernel-src/drivers/ox/ox.ko
+          file "$KM"
+          modinfo "$KM" || true
+          ls -lh "$KM"
+          VM=$(modinfo -F vermagic "$KM")
+          TAIL=$(printf '%s' "$VM" | cut -d' ' -f2-)
+          echo "vermagic = [$VM]"
+          case "$TAIL" in
+            *modversions*aarch64*) echo "[OK] 尾巴带 modversions 且为 aarch64" ;;
+            *) echo "::error::尾巴缺 modversions 或不是 aarch64: [$TAIL]"; exit 1 ;;
+          esac
+          readelf -SW "$KM" | grep -E "__versions|version_ext" || echo "  (没有版本段)"
+
+      - name: Rename module and build flash script
+        run: |
+          set -eu
+          KM=kernel-src/drivers/ox/ox.ko
+          KV="${{ matrix.kernel_version }}"
+          if [ -z "$KV" ]; then
+            KV=$(modinfo -F vermagic "$KM" | awk '{print $1}' | cut -d- -f1)
+            echo "从 vermagic 取到 $KV"
+          fi
+          case "$KV" in
+            [0-9]*.[0-9]*) ;;
+            *) echo "::error::内核版本不合法: [$KV]"; exit 1 ;;
+          esac
+          mkdir -p dist ko
+          cp "$KM" "ko/ox-${KV}.ko"
+          python3 scripts/mksh.py "ko/ox-${KV}.ko" -o dist
+          python3 - "dist/ox-${KV}.sh" "dist/ox-${KV}.zip" <<'PY'
+          import sys, zipfile
+          sh, out = sys.argv[1], sys.argv[2]
+          with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
+              z.write(sh, sh.split('/')[-1])
+          PY
+          ls -l dist
+          ls -l ko
+
+      - name: Upload module artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ox-${{ matrix.name }}
+          path: |
+            dist/ox-*.sh
+            dist/ox-*.zip
+            ko/ox-*.ko
+          if-no-files-found: error
+
+  # ==================================================================
+  # 原有 OX 版本（4.9 / 4.14 / 4.19 / 5.4）—— kernel.org tarball
+  # ==================================================================
+  build-legacy:
+    if: ${{ github.event.inputs.only == '' || contains(github.event.inputs.only, 'legacy') || contains(github.event.inputs.only, '4.') || contains(github.event.inputs.only, '5.4') }}
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "4.9.186",   ver: "4.9.186",   cc: "gcc-10" }
+          - { name: "4.14.117",  ver: "4.14.117",  cc: "gcc-10" }
+          - { name: "4.14.180",  ver: "4.14.180",  cc: "gcc-10" }
+          - { name: "4.14.186",  ver: "4.14.186",  cc: "gcc-10" }
+          - { name: "4.19.81",   ver: "4.19.81",   cc: "gcc-10" }
+          - { name: "4.19.113",  ver: "4.19.113",  cc: "gcc-10" }
+          - { name: "4.19.157",  ver: "4.19.157",  cc: "gcc-10" }
+          - { name: "4.19.191",  ver: "4.19.191",  cc: "gcc-10" }
+          - { name: "5.4.61",    ver: "5.4.61",    cc: "gcc-10" }
+          - { name: "5.4.86",    ver: "5.4.86",    cc: "gcc-10" }
+          - { name: "5.4.147",   ver: "5.4.147",   cc: "gcc-10" }
+          - { name: "5.4.210",   ver: "5.4.210",   cc: "gcc-10" }
+          - { name: "5.4.233",   ver: "5.4.233",   cc: "gcc-10" }
+
+    name: legacy-${{ matrix.name }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
+            gcc-10 bc bison flex libssl-dev libelf-dev xz-utils curl python3
+
+      - name: Build ox.ko
+        env:
+          CC: ${{ matrix.cc }}
+          JOBS: 4
+        run: |
+          chmod +x scripts/build_kernel.sh
+          ./scripts/build_kernel.sh "${{ matrix.ver }}" "$PWD/out"
+
+      - name: Verify and build flash script
+        run: |
+          KO="out/ox-${{ matrix.ver }}.ko"
+          test -f "$KO"
+          aarch64-linux-gnu-readelf -h "$KO" | grep -E 'Class|Machine|Type'
+          aarch64-linux-gnu-nm "$KO" | grep -E 'ox_ioctl|ox_perf_handler|ox_translate' || true
+          mkdir -p dist ko
+          cp "$KO" "ko/ox-${{ matrix.ver }}.ko"
+          python3 scripts/mksh.py "ko/ox-${{ matrix.ver }}.ko" -o dist
+          python3 - "dist/ox-${{ matrix.ver }}.sh" "dist/ox-${{ matrix.ver }}.zip" <<'PY'
+          import sys, zipfile
+          sh, out = sys.argv[1], sys.argv[2]
+          with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
+              z.write(sh, sh.split('/')[-1])
+          PY
+          ls -lh dist ko
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ox-legacy-${{ matrix.name }}
+          path: |
+            dist/ox-*.sh
+            dist/ox-*.zip
+            ko/ox-*.ko
+          if-no-files-found: error
+
+  # ==================================================================
+  # 汇总
+  # ==================================================================
+  collect:
+    needs: [build-aosp, build-legacy]
+    if: always()
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: all-ko
+          pattern: ox-*
+          merge-multiple: true
+
+      - name: Pack all
+        run: |
+          find all-ko -name '*.sh' -exec cp {} . \;
+          find all-ko -name '*.ko' -exec cp {} . \;
+          ls -lh *.sh *.ko || true
+          python3 - <<'PY'
+          import glob, zipfile, os, datetime
+          stamp = datetime.datetime.utcnow().strftime('%Y%m%d')
+          out = 'ox-drivers-all-%s.zip' % stamp
+          files = sorted(glob.glob('ox-*.sh')) + sorted(glob.glob('ox-*.ko'))
+          with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
+              for f in files:
+                  z.write(f, os.path.basename(f))
+          print(out, len(files), 'files', os.path.getsize(out), 'bytes')
+          PY
+
+      - name: Upload bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: ox-drivers-all-kernels
+          path: ox-drivers-all-*.zip
+          retention-days: 90
+
+      - name: Summary
+        run: |
+          echo "## OX 驱动构建结果" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "| 内核版本 | .sh 脚本 | .ko |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---|---|" >> "$GITHUB_STEP_SUMMARY"
+          for f in *.sh; do
+            [ -f "$f" ] || continue
+            V="${f#ox-}"; V="${V%.sh}"
+            echo "| $V | $f | $(du -h "$f" | cut -f1) |" >> "$GITHUB_STEP_SUMMARY"
+          done
