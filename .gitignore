@@ -6,5 +6,6 @@ ko/
 *.cmd
 *.mod
 *.mod.c
+*.bak
 __pycache__/
 *.pyc
