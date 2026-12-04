@@ -17,6 +17,7 @@ env:
 jobs:
   build:
     runs-on: ubuntu-22.04
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       max-parallel: 10
@@ -374,9 +375,10 @@ jobs:
 
   build-tarball:
     runs-on: ubuntu-22.04
+    timeout-minutes: 150
     strategy:
       fail-fast: false
-      max-parallel: 10
+      max-parallel: 9
       matrix:
         include:
           - { name: ox-4.9.186,   ver: "4.9.186",   localversion: "-perf" }
@@ -419,6 +421,7 @@ jobs:
         env:
           MAKE_EXTRA: "LLVM=1"
           LOCALVERSION_STR: ${{ matrix.localversion }}
+          FULL_BUILD: "1"
           JOBS: 4
         run: |
           chmod +x scripts/build_kernel.sh
@@ -462,6 +465,7 @@ jobs:
     needs: [build, build-tarball]
     if: always()
     runs-on: ubuntu-22.04
+    timeout-minutes: 30
     steps:
       - uses: actions/download-artifact@v4
         with:

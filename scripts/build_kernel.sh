@@ -28,6 +28,7 @@ CROSS="${CROSS_COMPILE:-aarch64-linux-gnu-}"
 CC_BIN="${CC:-}"
 MAKE_EXTRA="${MAKE_EXTRA:-}"
 LOCALVER="${LOCALVERSION_STR:-}"
+FULL_BUILD="${FULL_BUILD:-0}"
 
 # 版本 -> 主版本号（4.9 -> 4.9, 6.18 -> 6.18）
 KMAJOR="$(echo "$KVER" | cut -d. -f1-2)"
@@ -99,7 +100,7 @@ fi
 # 老内核用新 GCC 会因 -Werror 挂掉
 make ARCH=$ARCH CROSS_COMPILE=$CROSS olddefconfig >/dev/null
 
-echo "==> modules_prepare (CC=$CC_BIN)"
+echo "==> modules_prepare"
 if ! make -j"$JOBS" ARCH=$ARCH CROSS_COMPILE=$CROSS HOSTCFLAGS="-fcommon -w" $CC_ARG \
 	modules_prepare > /tmp/prepare-${KVER}.log 2>&1; then
 	echo "!! modules_prepare 失败，尾部日志:"
@@ -110,6 +111,27 @@ fi
 # modules_prepare 不生成 Module.symvers，modpost 会告警；
 # 这里补一个空的避免构建中断
 [ -f Module.symvers ] || : > Module.symvers
+# ---------- 2.5 完整内核构建（拿真实 vmlinux.symvers） ----------
+if [ "$FULL_BUILD" = "1" ]; then
+	echo "==> 完整构建内核（arm64 ${KCONFIG_TARGET:-defconfig}），生成真实 CRC"
+	if ! make -j"$JOBS" ARCH=$ARCH CROSS_COMPILE=$CROSS HOSTCFLAGS="-fcommon -w" \
+		$CC_ARG KCFLAGS="-Wno-error -fcommon" modules \
+		> /tmp/full-${KVER}.log 2>&1; then
+		echo "!! 完整构建失败，尾部日志:"
+		tail -40 /tmp/full-${KVER}.log
+		exit 1
+	fi
+	if [ -s vmlinux.symvers ]; then
+		cp vmlinux.symvers Module.symvers
+		echo "==> 使用 vmlinux.symvers ($(wc -l < Module.symvers) 条符号)"
+	elif [ -s Module.symvers ]; then
+		echo "==> 使用 Module.symvers ($(wc -l < Module.symvers) 条符号)"
+	else
+		echo "!! 完整构建后仍无 symvers"
+		exit 1
+	fi
+fi
+
 
 # ---------- 3. 放进内核树 ----------
 rm -rf drivers/ox
@@ -124,9 +146,11 @@ scripts/config --file .config -e OX_DRIVER
 make ARCH=$ARCH CROSS_COMPILE=$CROSS olddefconfig >/dev/null
 
 # ---------- 4. 构建模块 ----------
+MODPOST_WARN=""
+[ "$FULL_BUILD" = "1" ] || MODPOST_WARN="KBUILD_MODPOST_WARN=1"
 echo "==> 构建模块"
 if ! make -j"$JOBS" ARCH=$ARCH CROSS_COMPILE=$CROSS HOSTCFLAGS="-fcommon -w" $CC_ARG \
-	KBUILD_MODPOST_WARN=1 M=drivers/ox KCFLAGS="-Wno-error -fcommon" modules \
+	$MODPOST_WARN M=drivers/ox KCFLAGS="-Wno-error -fcommon" modules \
 	> /tmp/build-${KVER}.log 2>&1; then
 	echo "!! 构建失败: linux-${KVER}，尾部日志:"
 	tail -60 /tmp/build-${KVER}.log
