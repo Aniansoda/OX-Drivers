@@ -25,7 +25,9 @@ OUTDIR="${2:-$(pwd)/out}"
 JOBS="${JOBS:-$(nproc)}"
 ARCH=arm64
 CROSS="${CROSS_COMPILE:-aarch64-linux-gnu-}"
-CC_BIN="${CC:-${CROSS}gcc}"
+CC_BIN="${CC:-}"
+MAKE_EXTRA="${MAKE_EXTRA:-}"
+LOCALVER="${LOCALVERSION_STR:-}"
 
 # 版本 -> 主版本号（4.9 -> 4.9, 6.18 -> 6.18）
 KMAJOR="$(echo "$KVER" | cut -d. -f1-2)"
@@ -37,7 +39,15 @@ DRV_SRC="$(cd "$(dirname "$0")/../driver" && pwd)"
 
 mkdir -p "$OUTDIR" "$WORK"
 
-echo "==> 构建 ox.ko for linux-${KVER} (CC=${CC_BIN})"
+if [ -n "$MAKE_EXTRA" ]; then
+	CC_ARG="$MAKE_EXTRA"
+elif [ -n "$CC_BIN" ]; then
+	CC_ARG="CC=$CC_BIN"
+else
+	CC_ARG="CC=${CROSS}gcc"
+fi
+
+echo "==> 构建 ox.ko for linux-${KVER}  (${CC_ARG})"
 
 # ---------- 1. 取内核源码 ----------
 if [ ! -d "$SRC" ]; then
@@ -68,6 +78,19 @@ scripts/config --file .config \
 	-d MODULE_SIG_ALL \
 	-e DEBUG_INFO_NONE 2>/dev/null || true
 
+# 对齐设备 vermagic：必须 SMP + PREEMPT + MODVERSIONS
+scripts/config --file .config \
+	-e SMP \
+	-e PREEMPT \
+	-d PREEMPT_VOLUNTARY \
+	-d PREEMPT_NONE \
+	-e MODVERSIONS 2>/dev/null || true
+
+if [ -n "$LOCALVER" ]; then
+	scripts/config --file .config --set-str LOCALVERSION "$LOCALVER"
+	scripts/config --file .config -d LOCALVERSION_AUTO
+fi
+
 # 6.x 的 CFI 会让模块加载失败，构建期先关掉
 if [ "$KX" -ge 6 ] 2>/dev/null; then
 	scripts/config --file .config -d CFI_CLANG -d CFI 2>/dev/null || true
@@ -77,7 +100,7 @@ fi
 make ARCH=$ARCH CROSS_COMPILE=$CROSS olddefconfig >/dev/null
 
 echo "==> modules_prepare (CC=$CC_BIN)"
-if ! make -j"$JOBS" ARCH=$ARCH CROSS_COMPILE=$CROSS CC="$CC_BIN" \
+if ! make -j"$JOBS" ARCH=$ARCH CROSS_COMPILE=$CROSS $CC_ARG \
 	modules_prepare > /tmp/prepare-${KVER}.log 2>&1; then
 	echo "!! modules_prepare 失败，尾部日志:"
 	tail -40 /tmp/prepare-${KVER}.log
@@ -102,8 +125,9 @@ make ARCH=$ARCH CROSS_COMPILE=$CROSS olddefconfig >/dev/null
 
 # ---------- 4. 构建模块 ----------
 echo "==> 构建模块"
-if ! make -j"$JOBS" ARCH=$ARCH CROSS_COMPILE=$CROSS CC="$CC_BIN" \
-	M=drivers/ox KCFLAGS="-Wno-error" modules > /tmp/build-${KVER}.log 2>&1; then
+if ! make -j"$JOBS" ARCH=$ARCH CROSS_COMPILE=$CROSS $CC_ARG \
+	KBUILD_MODPOST_WARN=1 M=drivers/ox KCFLAGS="-Wno-error" modules \
+	> /tmp/build-${KVER}.log 2>&1; then
 	echo "!! 构建失败: linux-${KVER}，尾部日志:"
 	tail -60 /tmp/build-${KVER}.log
 	exit 1
