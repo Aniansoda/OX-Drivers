@@ -7,11 +7,14 @@
 #include <linux/uaccess.h>
 #include <linux/string.h>
 #include <linux/page-flags.h>
+#include <linux/vmalloc.h>
+#include <asm/memory.h>
 
 #include "comm.h"
 #include "compat.h"
 #include "sharemem.h"
 #include "process.h"
+#include "perf.h"
 
 static const char ox_vrfy[2] = "1";
 
@@ -34,27 +37,57 @@ void ox_shared_free(void)
 	if (!ox_shared)
 		return;
 
+	/*
+	 * 只清 PageReserved，不 kfree：
+	 * 用户可能仍持有 mmap 映射，kfree 会让该物理页被复用，
+	 * 用户再读写就是野指针 -> 随机 panic。宁可泄漏 4KB。
+	 */
 	OX_CLEAR_RESERVED(virt_to_page(ox_shared));
-	kfree(ox_shared);
 	ox_shared = NULL;
+}
+
+/*
+ * 取共享页的 pfn。
+ * kmalloc 在线性映射区 -> __pa()；万一走了 vmalloc -> vmalloc_to_pfn()。
+ * 原驱动用 kimage_voffset 手算，对线性映射地址会算错，导致 mmap 到野页。
+ */
+static int ox_shared_pfn(unsigned long *pfn)
+{
+	unsigned long p = (unsigned long)ox_shared;
+
+	*pfn = 0;
+	if (!p)
+		return -EINVAL;
+
+	if (is_vmalloc_addr((void *)p)) {
+		*pfn = vmalloc_to_pfn((void *)p);
+		return *pfn ? 0 : -EFAULT;
+	}
+
+	if (!virt_addr_valid(p))
+		return -EFAULT;
+
+	*pfn = __pa(p) >> PAGE_SHIFT;
+	return pfn_valid(*pfn) ? 0 : -EFAULT;
 }
 
 int ox_shared_mmap(struct file *file, struct vm_area_struct *vma)
 {
-	unsigned long phys;
+	unsigned long pfn;
 	unsigned long vsize;
 	int ret;
 
 	if (!ox_shared)
 		return -EINVAL;
 
-	if ((unsigned long)ox_shared & (1UL << 38))
-		phys = (unsigned long)ox_shared - OX_KIMAGE_VOFFSET;
-	else
-		phys = ((unsigned long)ox_shared & 0x3fffffffffUL) + OX_MEMSTART;
+	if (ox_shared_pfn(&pfn))
+		return -EFAULT;
 
 	vsize = vma->vm_end - vma->vm_start;
-	ret = remap_pfn_range(vma, vma->vm_start, phys >> PAGE_SHIFT, vsize,
+	if (vsize > OX_SHARED_SIZE)
+		return -EINVAL;
+
+	ret = remap_pfn_range(vma, vma->vm_start, pfn, vsize,
 			      vma->vm_page_prot);
 
 	return ret ? -EAGAIN : 0;
@@ -86,6 +119,9 @@ ssize_t ox_shared_read(struct file *file, char __user *buf, size_t count,
 
 	ox_vertical = 1;
 	ox_shared[OX_OFF_STATE] = OX_STATE_OK;
+
+	/* 激活完成，断点不再需要，停掉以减少系统开销 */
+	ox_perf_quiet();
 
 	return 0;
 }

@@ -118,6 +118,7 @@ long ox_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 	case OX_OP_RELEASE:
 		if (ox_msg != 1)
 			return -1;
+		ox_unbind_pid();
 		ox_shared_free();
 		return 0;
 

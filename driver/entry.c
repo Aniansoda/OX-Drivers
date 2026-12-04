@@ -78,6 +78,7 @@ static int __init ox_init(void)
 static void __exit ox_exit(void)
 {
 	ox_perf_remove();
+	ox_unbind_pid();
 	ox_shared_free();
 }
 

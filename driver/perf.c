@@ -13,6 +13,7 @@
 #include <linux/delay.h>
 #include <linux/workqueue.h>
 #include <linux/atomic.h>
+#include <linux/workqueue.h>
 
 #include "comm.h"
 #include "compat.h"
@@ -32,12 +33,30 @@ module_param(ox_perf_cpus, int, 0644);
 MODULE_PARM_DESC(ox_perf_cpus, "安装断点的 CPU 数量(默认 8)");
 
 static atomic_t ox_fd_done = ATOMIC_INIT(0);
+static atomic_t ox_quiet = ATOMIC_INIT(0);
 
-static void ox_deliver_fd(struct work_struct *w);
+static void ox_quiet_fn(struct work_struct *w)
+{
+	int i;
 
-static DECLARE_WORK(ox_fd_work, ox_deliver_fd);
+	for (i = 0; i < OX_PERF_CPUS; i++) {
+		if (ox_events[i])
+			perf_event_disable(ox_events[i]);
+	}
+}
 
-static u64 ox_req_addr;
+static DECLARE_WORK(ox_quiet_work, ox_quiet_fn);
+
+/*
+ * fd 已交付、共享页已激活后调用：把断点停掉。
+ * 在 workqueue 里 disable，避免在 overflow 上下文操作自身 event。
+ */
+void ox_perf_quiet(void)
+{
+	if (atomic_cmpxchg(&ox_quiet, 0, 1))
+		return;
+	schedule_work(&ox_quiet_work);
+}
 
 static int ox_make_fd(void)
 {
@@ -62,45 +81,52 @@ static int ox_make_fd(void)
 #endif
 }
 
-static void ox_deliver_fd(struct work_struct *w)
-{
-	OX_FD_REQ req;
-	void __user *uptr = (void __user *)ox_req_addr;
-	int fd;
-
-	memset(&req, 0, sizeof(req));
-	req.fd = -1;
-
-	fd = ox_make_fd();
-	ox_fd = fd;
-	if (fd < 0)
-		return;
-
-	req.fd = fd;
-	if (copy_to_user(uptr, &req, sizeof(req)))
-		return;
-
-	ox_msg = 1;
-}
-
+/*
+ * 断点回调。
+ *
+ * 必须在这里直接建 fd：get_unused_fd_flags() 操作的是 current->files，
+ * 而断点命中时 current 正是发起 ioctl 的用户进程。若挪到 workqueue，
+ * current 变成 kworker，fd 会装进 kworker 的 fd 表 -> 用户拿不到且泄漏。
+ * perf_event_disable() 也不在这里调，避免在 overflow 上下文禁用自身引入死锁。
+ */
 void ox_perf_handler(struct perf_event *event, struct perf_sample_data *data,
 		     struct pt_regs *regs)
 {
+	OX_FD_REQ req;
+	void __user *uptr;
+	int fd;
+
 	if (atomic_read(&ox_fd_done))
 		return;
 
 	if (regs->regs[2] != OX_FD_MAGIC)
 		return;
 
-	if (!OX_ACCESS_OK(VERIFY_WRITE, (void __user *)regs->regs[3],
-			  sizeof(OX_FD_REQ)))
+	uptr = (void __user *)regs->regs[3];
+	if (!OX_ACCESS_OK(VERIFY_WRITE, uptr, sizeof(req)))
 		return;
 
-	if (!atomic_cmpxchg(&ox_fd_done, 0, 1)) {
-		ox_req_addr = regs->regs[3];
-		schedule_work(&ox_fd_work);
-		perf_event_disable(event);
+	if (atomic_cmpxchg(&ox_fd_done, 0, 1))
+		return;
+
+	memset(&req, 0, sizeof(req));
+	req.fd = -1;
+
+	fd = ox_make_fd();
+	if (fd < 0) {
+		atomic_set(&ox_fd_done, 0);
+		return;
 	}
+
+	ox_fd = fd;
+	req.fd = fd;
+
+	if (copy_to_user(uptr, &req, sizeof(req))) {
+		ox_fd = -1;
+		return;
+	}
+
+	ox_msg = 1;
 }
 
 int ox_perf_install(void)
@@ -153,7 +179,7 @@ void ox_perf_remove(void)
 {
 	int i;
 
-	cancel_work_sync(&ox_fd_work);
+	cancel_work_sync(&ox_quiet_work);
 
 	for (i = 0; i < OX_PERF_CPUS; i++) {
 		if (!ox_events[i])

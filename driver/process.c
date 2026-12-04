@@ -41,15 +41,25 @@ int ox_bind_pid(pid_t pid)
 	if (!mm)
 		return 0;
 
-	ox_mm = mm;
-	mmput(mm);
+	/*
+	 * 必须持有这个引用直到解绑：
+	 * get_task_mm() 返回的是带引用的 mm，若这里 mmput() 后再保存指针，
+	 * 目标进程退出后 mm 被释放，ox_mm 变成悬空指针，
+	 * 后续 translate() 解引用已释放内存 -> 随机 panic。
+	 */
+	if (ox_mm && ox_mm != mm)
+		mmput(ox_mm);
 
+	ox_mm = mm;
 	return 1;
 }
 
 void ox_unbind_pid(void)
 {
-	ox_mm = NULL;
+	if (ox_mm) {
+		mmput(ox_mm);
+		ox_mm = NULL;
+	}
 }
 
 static char *ox_vma_path(struct vm_area_struct *vma, char *buf, int buflen)
@@ -102,7 +112,6 @@ unsigned long ox_module_base(pid_t pid, const char *module_name)
 	mm = get_task_mm(task);
 	if (!mm)
 		return ret;
-	mmput(mm);
 
 	ox_mmap_read_lock(mm);
 
@@ -135,6 +144,7 @@ unsigned long ox_module_base(pid_t pid, const char *module_name)
 	}
 
 	ox_mmap_read_unlock(mm);
+	mmput(mm);
 
 	return ret;
 }

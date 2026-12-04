@@ -10,6 +10,7 @@
 #include "comm.h"
 #include "compat.h"
 #include "memory.h"
+#include <asm/pgtable.h>
 
 u64 ox_translate(struct mm_struct *mm, u64 va)
 {
@@ -21,13 +22,18 @@ u64 ox_translate(struct mm_struct *mm, u64 va)
 
 	tbl = (u64 *)mm->pgd;
 	pud = tbl[OX_PGD_INDEX(va)];
-	if (!(pud & 1))
+	/* arm64 表描述符: bit0=valid, bit1=table/block，必须是 table(0x3) */
+	if ((pud & 0x3) != 0x3)
 		return 0;
 
 	tbl = (u64 *)(((pud & OX_PTE_ADDR_MASK) - OX_MEMSTART)
 		      | OX_PAGE_OFFSET);
 	pmd = tbl[OX_PMD_INDEX(va)];
 	if (!pmd)
+		return 0;
+
+	/* 大页（block 描述符）不支持，直接拒绝，避免当页表解引用 */
+	if ((pmd & 0x3) != 0x3)
 		return 0;
 
 	tbl = (u64 *)(((pmd & OX_PTE_ADDR_MASK) - OX_MEMSTART)
@@ -50,6 +56,10 @@ int ox_read_phys(u64 pa, void *buf, size_t size)
 	void *mapped;
 	int ok;
 
+	if (!size || size > 0x1000)
+		return 0;
+	if ((pa & 0xfff) + size > 0x1000)
+		return 0;
 	if (!pfn_valid(pa >> PAGE_SHIFT))
 		return 0;
 
@@ -70,6 +80,10 @@ int ox_write_phys(u64 pa, const void *buf, size_t size)
 	size_t left;
 	int ok;
 
+	if (!size || size > 0x1000)
+		return 0;
+	if ((pa & 0xfff) + size > 0x1000)
+		return 0;
 	if (!pfn_valid(pa >> PAGE_SHIFT))
 		return 0;
 
