@@ -8,9 +8,11 @@
 #include <linux/uaccess.h>
 #include <linux/fs.h>
 #include <linux/anon_inodes.h>
-#include <linux/delay.h>
 #include <linux/file.h>
 #include <linux/fdtable.h>
+#include <linux/delay.h>
+#include <linux/workqueue.h>
+#include <linux/atomic.h>
 
 #include "comm.h"
 #include "compat.h"
@@ -20,6 +22,22 @@
 #define OX_PERF_CPUS 8
 
 static struct perf_event *ox_events[OX_PERF_CPUS];
+
+static int ox_perf_enable = 1;
+module_param(ox_perf_enable, int, 0644);
+MODULE_PARM_DESC(ox_perf_enable, "1=安装 do_vfs_ioctl 断点(默认)");
+
+static int ox_perf_cpus = OX_PERF_CPUS;
+module_param(ox_perf_cpus, int, 0644);
+MODULE_PARM_DESC(ox_perf_cpus, "安装断点的 CPU 数量(默认 8)");
+
+static atomic_t ox_fd_done = ATOMIC_INIT(0);
+
+static void ox_deliver_fd(struct work_struct *w);
+
+static DECLARE_WORK(ox_fd_work, ox_deliver_fd);
+
+static u64 ox_req_addr;
 
 static int ox_make_fd(void)
 {
@@ -32,8 +50,7 @@ static int ox_make_fd(void)
 		return fd;
 
 	file = anon_inode_getfile("ox", &ox_fops, NULL, O_RDWR);
-	if (IS_ERR(file))
-	{
+	if (IS_ERR(file)) {
 		put_unused_fd(fd);
 		return PTR_ERR(file);
 	}
@@ -45,27 +62,14 @@ static int ox_make_fd(void)
 #endif
 }
 
-void ox_perf_handler(struct perf_event *event, struct perf_sample_data *data,
-		     struct pt_regs *regs)
+static void ox_deliver_fd(struct work_struct *w)
 {
 	OX_FD_REQ req;
-	void __user *uptr;
+	void __user *uptr = (void __user *)ox_req_addr;
 	int fd;
 
-	if (ox_msg == 1)
-	{
-		perf_event_disable(event);
-		perf_event_release_kernel(event);
-	}
-
-	if (regs->regs[2] != OX_FD_MAGIC)
-		return;
-
-	uptr = (void __user *)regs->regs[3];
-	if (!OX_ACCESS_OK(VERIFY_WRITE, uptr, sizeof(req)))
-		return;
-	if (copy_from_user(&req, uptr, sizeof(req)))
-		return;
+	memset(&req, 0, sizeof(req));
+	req.fd = -1;
 
 	fd = ox_make_fd();
 	ox_fd = fd;
@@ -77,8 +81,26 @@ void ox_perf_handler(struct perf_event *event, struct perf_sample_data *data,
 		return;
 
 	ox_msg = 1;
-	perf_event_disable(event);
-	perf_event_release_kernel(event);
+}
+
+void ox_perf_handler(struct perf_event *event, struct perf_sample_data *data,
+		     struct pt_regs *regs)
+{
+	if (atomic_read(&ox_fd_done))
+		return;
+
+	if (regs->regs[2] != OX_FD_MAGIC)
+		return;
+
+	if (!OX_ACCESS_OK(VERIFY_WRITE, (void __user *)regs->regs[3],
+			  sizeof(OX_FD_REQ)))
+		return;
+
+	if (!atomic_cmpxchg(&ox_fd_done, 0, 1)) {
+		ox_req_addr = regs->regs[3];
+		schedule_work(&ox_fd_work);
+		perf_event_disable(event);
+	}
 }
 
 int ox_perf_install(void)
@@ -87,9 +109,18 @@ int ox_perf_install(void)
 	struct perf_event *ev;
 	int i;
 	int ok = 0;
+	int limit;
 
+	if (!ox_perf_enable)
+		return -EOPNOTSUPP;
 	if (!ox_do_vfs_ioctl)
 		return -EINVAL;
+
+	limit = ox_perf_cpus;
+	if (limit <= 0)
+		return -EINVAL;
+	if (limit > OX_PERF_CPUS)
+		limit = OX_PERF_CPUS;
 
 	memset(&attr, 0, sizeof(attr));
 	attr.type = PERF_TYPE_BREAKPOINT;
@@ -97,24 +128,24 @@ int ox_perf_install(void)
 	attr.sample_period = 1;
 	attr.bp_type = HW_BREAKPOINT_X;
 	attr.bp_addr = ox_do_vfs_ioctl;
-	attr.bp_len = sizeof(long);
+	attr.bp_len = 4;
 	attr.disabled = 0;
 	attr.exclude_kernel = 0;
 	attr.exclude_hv = 0;
 
-	for (i = 0; i < OX_PERF_CPUS; i++)
-	{
+	for (i = 0; i < limit; i++) {
 		ev = OX_PERF_CREATE(&attr, i, NULL, ox_perf_handler);
 		if (IS_ERR(ev))
 			continue;
 
-		ox_events[i] = ev;
-		perf_event_enable(ev);
-		ok++;
-		msleep(100);
+		if (perf_event_enable(ev)) {
+			perf_event_release_kernel(ev);
+			continue;
+		}
 
-		if (ox_msg)
-			break;
+		ox_events[i] = ev;
+		ok++;
+		msleep(20);
 	}
 
 	return ok ? 0 : -ENODEV;
@@ -124,8 +155,9 @@ void ox_perf_remove(void)
 {
 	int i;
 
-	for (i = 0; i < OX_PERF_CPUS; i++)
-	{
+	cancel_work_sync(&ox_fd_work);
+
+	for (i = 0; i < OX_PERF_CPUS; i++) {
 		if (!ox_events[i])
 			continue;
 		perf_event_disable(ox_events[i]);

@@ -22,59 +22,125 @@ jobs:
       max-parallel: 10
       matrix:
         include:
-          - name: android-4.9
-            kernel_version: ""
-            urls: >-
-              https://android.googlesource.com/kernel/common
-              https://mirrors.tuna.tsinghua.edu.cn/git/AOSP/kernel/common.git
-            ref: deprecated/android-4.9
+          - name: ox-4.9.186
+            kernel_version: "4.9.186"
+            sha: cd46375d4f59b1ef34d28d5c2278a397267e7f7f
             config: defconfig
             cc: "CC=aarch64-linux-gnu-gcc-10"
             gccver: "10"
             mode: modpost
             zero_versions: "1"
 
-          - name: android-4.14
-            kernel_version: ""
-            urls: >-
-              https://android.googlesource.com/kernel/common
-              https://mirrors.tuna.tsinghua.edu.cn/git/AOSP/kernel/common.git
-            ref: deprecated/android-4.14
+          - name: ox-4.14.117
+            kernel_version: "4.14.117"
+            sha: 74196c0ea43c45be1aa33162561d1e8a547b7c3d
             config: defconfig
             cc: "CC=aarch64-linux-gnu-gcc-10"
             gccver: "10"
             mode: modpost
             zero_versions: "1"
 
-          - name: android-4.19
-            kernel_version: ""
-            urls: >-
-              https://android.googlesource.com/kernel/common
-              https://mirrors.tuna.tsinghua.edu.cn/git/AOSP/kernel/common.git
-            ref: deprecated/android-4.19
+          - name: ox-4.14.180
+            kernel_version: "4.14.180"
+            sha: 816f245a4e2afc92ac6119852e33524858410c41
             config: defconfig
             cc: "CC=aarch64-linux-gnu-gcc-10"
             gccver: "10"
             mode: modpost
             zero_versions: "1"
 
-          - name: android12-5.4
-            kernel_version: ""
-            urls: >-
-              https://android.googlesource.com/kernel/common
-              https://mirrors.tuna.tsinghua.edu.cn/git/AOSP/kernel/common.git
-            ref: android12-5.4
+          - name: ox-4.14.186
+            kernel_version: "4.14.186"
+            sha: e570b0fb2f3d68ab664e84fc480dee5875d69510
+            config: defconfig
+            cc: "CC=aarch64-linux-gnu-gcc-10"
+            gccver: "10"
+            mode: modpost
+            zero_versions: "1"
+
+          - name: ox-4.19.81
+            kernel_version: "4.19.81"
+            sha: c8532f7af6a69f9fa53dc34299c6fc2714877387
+            config: defconfig
+            cc: "CC=aarch64-linux-gnu-gcc-10"
+            gccver: "10"
+            mode: modpost
+            zero_versions: "1"
+
+          - name: ox-4.19.113
+            kernel_version: "4.19.113"
+            sha: 248555d63cdf7ffe4dad1a9f82aa61a427d84aff
+            config: defconfig
+            cc: "CC=aarch64-linux-gnu-gcc-10"
+            gccver: "10"
+            mode: modpost
+            zero_versions: "1"
+
+          - name: ox-4.19.157
+            kernel_version: "4.19.157"
+            sha: 8ee67bc84307402911226ec40195f633ebfcac0d
+            config: defconfig
+            cc: "CC=aarch64-linux-gnu-gcc-10"
+            gccver: "10"
+            mode: modpost
+            zero_versions: "1"
+
+          - name: ox-4.19.191
+            kernel_version: "4.19.191"
+            sha: 011b73c995f35959b39ccde045addbc1862fa3e6
+            config: defconfig
+            cc: "CC=aarch64-linux-gnu-gcc-10"
+            gccver: "10"
+            mode: modpost
+            zero_versions: "1"
+
+          - name: ox-5.4.61
+            kernel_version: "5.4.61"
+            sha: 6576d69aac94cd8409636dfa86e0df39facdf0d2
             config: gki_defconfig
             cc: "CC=aarch64-linux-gnu-gcc-10"
             gccver: "10"
             mode: modpost
             zero_versions: "1"
 
-          - name: android12-5.10.198
+          - name: ox-5.4.86
+            kernel_version: "5.4.86"
+            sha: 04abbfc984ed93f5cbd257992d3566474bc8cdf4
+            config: gki_defconfig
+            cc: "CC=aarch64-linux-gnu-gcc-10"
+            gccver: "10"
+            mode: modpost
+            zero_versions: "1"
+
+          - name: ox-5.4.147
+            kernel_version: "5.4.147"
+            sha: 34b5f809f17e66d5011086a3d90802989e667f75
+            config: gki_defconfig
+            cc: "CC=aarch64-linux-gnu-gcc-10"
+            gccver: "10"
+            mode: modpost
+            zero_versions: "1"
+
+          - name: ox-5.4.210
+            kernel_version: "5.4.210"
+            sha: 1f0546b124258e32ef0cd4838cb201de58e83ceb
+            config: gki_defconfig
+            cc: "CC=aarch64-linux-gnu-gcc-10"
+            gccver: "10"
+            mode: modpost
+            zero_versions: "1"
+
+          - name: ox-5.4.233
+            kernel_version: "5.4.233"
+            sha: 1a2954bb105410886e4c0192f55984d355d30c29
+            config: gki_defconfig
+            cc: "CC=aarch64-linux-gnu-gcc-10"
+            gccver: "10"
+            mode: modpost
+            zero_versions: "1"
+
+          - name: ox-5.10.198
             kernel_version: "5.10.198"
-            urls: >-
-              https://android.googlesource.com/kernel/common
-              https://mirrors.tuna.tsinghua.edu.cn/git/AOSP/kernel/common.git
             ref: android12-5.10.198_r00
             config: gki_defconfig
             cc: "LLVM=1"
@@ -84,12 +150,8 @@ jobs:
             mode: full
             zero_versions: "1"
 
-          - name: android13-5.15.149
+          - name: ox-5.15.149
             kernel_version: "5.15.149"
-            urls: >-
-              https://android.googlesource.com/kernel/common
-              https://github.com/aosp-mirror/kernel_common.git
-              https://mirrors.tuna.tsinghua.edu.cn/git/AOSP/kernel/common.git
             ref: android13-5.15.149_r00
             config: gki_defconfig
             cc: "LLVM=1"
@@ -99,23 +161,8 @@ jobs:
             mode: full
             zero_versions: "1"
 
-          - name: android14-6.1
-            kernel_version: ""
-            urls: >-
-              https://github.com/aosp-mirror/kernel_common.git
-              https://android.googlesource.com/kernel/common
-            ref: android14-6.1
-            config: gki_defconfig
-            cc: "LLVM=-17"
-            llvmver: "17"
-            mode: modpost
-            zero_versions: "1"
-
-          - name: android15-6.6.66
+          - name: ox-6.6.66
             kernel_version: "6.6.66"
-            urls: >-
-              https://github.com/aosp-mirror/kernel_common.git
-              https://android.googlesource.com/kernel/common
             ref: android15-6.6.66_r00
             config: gki_defconfig
             cc: "LLVM=-18"
@@ -123,12 +170,8 @@ jobs:
             mode: modpost
             zero_versions: "1"
 
-          - name: android16-6.12.58
+          - name: ox-6.12.58
             kernel_version: "6.12.58"
-            urls: >-
-              https://android.googlesource.com/kernel/common
-              https://github.com/aosp-mirror/kernel_common.git
-              https://mirrors.tuna.tsinghua.edu.cn/git/AOSP/kernel/common.git
             ref: android16-6.12.58_r00
             config: gki_defconfig
             cc: "LLVM=-19"
@@ -136,12 +179,9 @@ jobs:
             mode: modpost
             zero_versions: "1"
 
-          - name: android17-6.18.21
+          - name: ox-6.18.21
             kernel_version: "6.18.21"
-            urls: >-
-              https://android.googlesource.com/kernel/common
-              https://mirrors.tuna.tsinghua.edu.cn/git/AOSP/kernel/common.git
-            ref: android17-6.18.21
+            sha: f957accaf5634f841071adb4f35286ef2779d5b1
             config: gki_defconfig
             cc: "LLVM=-21"
             llvmver: "21"
@@ -224,15 +264,27 @@ jobs:
 
       - name: Clone AOSP kernel
         run: |
+          SHA="${{ matrix.sha }}"
           REF="${{ matrix.ref }}"
           ok=0
-          for u in ${{ matrix.urls }}; do
+          for u in https://android.googlesource.com/kernel/common \
+                   https://github.com/aosp-mirror/kernel_common.git \
+                   https://mirrors.tuna.tsinghua.edu.cn/git/AOSP/kernel/common.git; do
             echo "===== 源: $u ====="
             for i in 1 2 3; do
               rm -rf kernel-src
-              if timeout 900 git -c http.version=HTTP/1.1 -c http.postBuffer=524288000 \
-                   clone --depth 1 --branch "$REF" "$u" kernel-src; then
-                ok=1
+              if [ -n "$SHA" ]; then
+                git init -q kernel-src
+                git -C kernel-src remote add origin "$u"
+                if timeout 900 git -C kernel-src -c http.version=HTTP/1.1 \
+                     -c http.postBuffer=524288000 fetch --depth 1 origin "$SHA"; then
+                  git -C kernel-src checkout -q FETCH_HEAD && ok=1
+                fi
+              else
+                if timeout 900 git -c http.version=HTTP/1.1 -c http.postBuffer=524288000 \
+                     clone --depth 1 --branch "$REF" "$u" kernel-src; then
+                  ok=1
+                fi
               fi
               [ "$ok" = "1" ] && break
               echo "  第 $i 次失败，退避 $((i * 15))s"; sleep $((i * 15))
@@ -388,9 +440,6 @@ jobs:
           set -eu
           KM=kernel-src/drivers/ox/ox.ko
           KV="${{ matrix.kernel_version }}"
-          if [ -z "$KV" ]; then
-            KV=$(modinfo -F vermagic "$KM" | awk '{print $1}' | cut -d- -f1)
-          fi
           case "$KV" in
             [0-9]*.[0-9]*) ;;
             *) echo "::error::内核版本不合法: [$KV]"; exit 1 ;;
@@ -409,7 +458,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ox-${{ matrix.name }}
+          name: ${{ matrix.name }}
           path: |
             dist/ox-*.sh
             dist/ox-*.zip

@@ -6,35 +6,48 @@ import os
 import sys
 import zipfile
 
-HEADER = r'''#!/system/bin/sh
-ESC_SEQ="\x1b["
+HEADER = '''#!/system/bin/sh
+ESC_SEQ="\\x1b["
 RESET_SEQ="${ESC_SEQ}0m"
 COLOR_SEQ="${ESC_SEQ}38;5;"
 COLOR_RED="${COLOR_SEQ}9m"
 COLOR_GREEN="${COLOR_SEQ}10m"
 COLOR_YELLOW="${COLOR_SEQ}11m"
-COLOR_BLUE="${COLOR_SEQ}12m"
 
-echo -e "${COLOR_YELLOW}→ 内核版本: __KVER__${RESET_SEQ}"
-echo -e "${COLOR_YELLOW}→ 需要先开辅助再执行该驱动安装脚本${RESET_SEQ}"
+TARGET_KVER="__KVER__"
+TARGET_MM=$(echo "${TARGET_KVER}" | cut -d. -f1-2)
+CUR_KVER=$(uname -r)
+CUR_MM=$(echo "${CUR_KVER}" | cut -d. -f1-2)
+
+echo -e "${COLOR_YELLOW}→ 脚本内核: ${TARGET_KVER}${RESET_SEQ}"
+echo -e "${COLOR_YELLOW}→ 当前内核: ${CUR_KVER}${RESET_SEQ}"
+
+if [ "${CUR_MM}" != "${TARGET_MM}" ]; then
+    echo -e "${COLOR_RED}内核版本不匹配(需要 ${TARGET_MM}.x)，已中止。${RESET_SEQ}"
+    exit 1
+fi
+
+if [ "$(id -u)" != "0" ]; then
+    echo -e "${COLOR_RED}需要 root 权限执行${RESET_SEQ}"
+    exit 1
+fi
 
 prog_name="/data/temp_$$"
-sed "1,/^# END OF THE SCRIPT/d" "$0" > ${prog_name}
-chmod 755 ${prog_name}
+sed "1,/^# END OF THE SCRIPT/d" "$0" > "${prog_name}" || exit 1
+chmod 755 "${prog_name}"
 
-echo -e "${COLOR_RED}正在刷入... (1分钟之内完成，如死机请长按电源键10秒强制重启)${RESET_SEQ}"
-insmod ${prog_name}
+echo -e "${COLOR_RED}正在刷入...${RESET_SEQ}"
+insmod "${prog_name}"
 r=$?
-rm -f ${prog_name}
+rm -f "${prog_name}"
 
 if [ $r -eq 0 ]; then
     echo -e "${COLOR_GREEN}驱动刷入成功！${RESET_SEQ}"
 else
-    echo -e "${COLOR_RED}刷入失败，请重启手机后再试一次，确定不行再换其他脚本。${RESET_SEQ}"
+    echo -e "${COLOR_RED}刷入失败($r)，请重启后再试，或换其他版本脚本。${RESET_SEQ}"
 fi
 
-dmesg -C 2>/dev/null
-exit 0
+exit $r
 
 # END OF THE SCRIPT
 '''
@@ -51,11 +64,11 @@ def main(argv):
         print('用法: mksh.py <目录|ko...> [-o 输出目录]')
         return 2
 
-    args = [a for a in argv[1:] if not a.startswith('-')]
     outdir = 'dist'
     if '-o' in argv:
         outdir = argv[argv.index('-o') + 1]
 
+    args = [a for a in argv[1:] if a != '-o' and a != outdir]
     kos = []
     for a in args:
         if os.path.isdir(a):
