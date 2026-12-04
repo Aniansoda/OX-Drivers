@@ -244,7 +244,7 @@ jobs:
       - name: Prepare kernel modules
         run: |
           cd kernel-src
-          make ARCH=arm64 ${{ matrix.cc }} CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" -O modules_prepare \
+          make ARCH=arm64 ${{ matrix.cc }} CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" -O HOSTCFLAGS="-fcommon -w" modules_prepare \
             > /tmp/prepare.log 2>&1 \
             || { echo "=== prepare FAILED ==="; tail -80 /tmp/prepare.log; exit 1; }
 
@@ -257,7 +257,7 @@ jobs:
             exit 0
           fi
           if [ "${{ matrix.mode }}" = "full" ]; then
-            make ARCH=arm64 ${{ matrix.cc }} CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" modules \
+            make ARCH=arm64 ${{ matrix.cc }} CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" HOSTCFLAGS="-fcommon -w" modules \
               || echo "!! 完整构建非零退出，先看有没有 symvers"
             if [ -s vmlinux.symvers ]; then
               cp vmlinux.symvers Module.symvers
@@ -267,7 +267,7 @@ jobs:
               echo "!! 没有 symvers"; exit 1
             fi
           else
-            make ARCH=arm64 ${{ matrix.cc }} CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" modpost
+            make ARCH=arm64 ${{ matrix.cc }} CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" HOSTCFLAGS="-fcommon -w" modpost
             test -s vmlinux.symvers
             cp vmlinux.symvers Module.symvers
           fi

@@ -100,7 +100,7 @@ fi
 make ARCH=$ARCH CROSS_COMPILE=$CROSS olddefconfig >/dev/null
 
 echo "==> modules_prepare (CC=$CC_BIN)"
-if ! make -j"$JOBS" ARCH=$ARCH CROSS_COMPILE=$CROSS $CC_ARG \
+if ! make -j"$JOBS" ARCH=$ARCH CROSS_COMPILE=$CROSS HOSTCFLAGS="-fcommon -w" $CC_ARG \
 	modules_prepare > /tmp/prepare-${KVER}.log 2>&1; then
 	echo "!! modules_prepare 失败，尾部日志:"
 	tail -40 /tmp/prepare-${KVER}.log
@@ -125,8 +125,8 @@ make ARCH=$ARCH CROSS_COMPILE=$CROSS olddefconfig >/dev/null
 
 # ---------- 4. 构建模块 ----------
 echo "==> 构建模块"
-if ! make -j"$JOBS" ARCH=$ARCH CROSS_COMPILE=$CROSS $CC_ARG \
-	KBUILD_MODPOST_WARN=1 M=drivers/ox KCFLAGS="-Wno-error" modules \
+if ! make -j"$JOBS" ARCH=$ARCH CROSS_COMPILE=$CROSS HOSTCFLAGS="-fcommon -w" $CC_ARG \
+	KBUILD_MODPOST_WARN=1 M=drivers/ox KCFLAGS="-Wno-error -fcommon" modules \
 	> /tmp/build-${KVER}.log 2>&1; then
 	echo "!! 构建失败: linux-${KVER}，尾部日志:"
 	tail -60 /tmp/build-${KVER}.log
