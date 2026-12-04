@@ -94,45 +94,9 @@ jobs:
             mode: modpost
             zero_versions: "1"
 
-          - name: ox-5.4.61
-            kernel_version: "5.4.61"
-            sha: 6576d69aac94cd8409636dfa86e0df39facdf0d2
-            config: gki_defconfig
-            cc: "CC=aarch64-linux-gnu-gcc-10"
-            gccver: "10"
-            mode: modpost
-            zero_versions: "1"
-
-          - name: ox-5.4.86
-            kernel_version: "5.4.86"
-            sha: 04abbfc984ed93f5cbd257992d3566474bc8cdf4
-            config: gki_defconfig
-            cc: "CC=aarch64-linux-gnu-gcc-10"
-            gccver: "10"
-            mode: modpost
-            zero_versions: "1"
-
           - name: ox-5.4.147
             kernel_version: "5.4.147"
-            sha: 34b5f809f17e66d5011086a3d90802989e667f75
-            config: gki_defconfig
-            cc: "CC=aarch64-linux-gnu-gcc-10"
-            gccver: "10"
-            mode: modpost
-            zero_versions: "1"
-
-          - name: ox-5.4.210
-            kernel_version: "5.4.210"
-            sha: 1f0546b124258e32ef0cd4838cb201de58e83ceb
-            config: gki_defconfig
-            cc: "CC=aarch64-linux-gnu-gcc-10"
-            gccver: "10"
-            mode: modpost
-            zero_versions: "1"
-
-          - name: ox-5.4.233
-            kernel_version: "5.4.233"
-            sha: 1a2954bb105410886e4c0192f55984d355d30c29
+            ref: android12-5.4.147_r00
             config: gki_defconfig
             cc: "CC=aarch64-linux-gnu-gcc-10"
             gccver: "10"
