@@ -79,13 +79,9 @@ extern u64 *ox_kimage_voffset;
 #define ox_mmap_read_unlock(mm) up_read(&(mm)->mmap_sem)
 #endif
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
+/* 4.9 起就是 5 参数（含 context），全版本统一 */
 #define OX_PERF_CREATE(attr, cpu, task, handler) \
 	perf_event_create_kernel_counter(attr, cpu, task, handler, NULL)
-#else
-#define OX_PERF_CREATE(attr, cpu, task, handler) \
-	perf_event_create_kernel_counter(attr, cpu, task, handler)
-#endif
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
 #define OX_USE_ANON_GETFILE 1

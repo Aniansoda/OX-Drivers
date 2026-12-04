@@ -138,10 +138,8 @@ int ox_perf_install(void)
 		if (IS_ERR(ev))
 			continue;
 
-		if (perf_event_enable(ev)) {
-			perf_event_release_kernel(ev);
-			continue;
-		}
+		/* perf_event_enable 返回 void（4.x ~ 6.x 一致） */
+		perf_event_enable(ev);
 
 		ox_events[i] = ev;
 		ok++;
