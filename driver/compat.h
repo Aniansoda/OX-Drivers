@@ -79,7 +79,7 @@ extern u64 *ox_kimage_voffset;
 #define ox_mmap_read_unlock(mm) up_read(&(mm)->mmap_sem)
 #endif
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 1, 0)
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
 #define OX_PERF_CREATE(attr, cpu, task, handler) \
 	perf_event_create_kernel_counter(attr, cpu, task, handler, NULL)
 #else

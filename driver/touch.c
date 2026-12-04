@@ -49,7 +49,7 @@ static int ox_find_free_slot(struct input_dev *idev)
 {
 	int i;
 
-	if (!idev->mt || !idev->mt->slots)
+	if (!idev->mt || idev->mt->num_slots <= 0)
 		return -1;
 
 	for (i = 0; i < idev->mt->num_slots && i < OX_MT_SLOTS; i++)
