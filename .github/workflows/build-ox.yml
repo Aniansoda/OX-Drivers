@@ -20,17 +20,96 @@ jobs:
     timeout-minutes: 150
     strategy:
       fail-fast: false
-      max-parallel: 10
+      max-parallel: 12
       matrix:
         include:
+          - name: ox-4.9.186
+            kernel_version: "4.9.186"
+            sha: cd46375d4f59b1ef34d28d5c2278a397267e7f7f
+            config: defconfig
+            cc: "CC=aarch64-linux-gnu-gcc-10"
+            gccver: "10"
+            localversion: "-perf"
+            mode: full
+            zero_versions: "1"
 
+          - name: ox-4.14.117
+            kernel_version: "4.14.117"
+            sha: 74196c0ea43c45be1aa33162561d1e8a547b7c3d
+            config: defconfig
+            cc: "CC=aarch64-linux-gnu-gcc-10"
+            gccver: "10"
+            localversion: "-perf"
+            mode: full
+            zero_versions: "1"
 
+          - name: ox-4.14.180
+            kernel_version: "4.14.180"
+            sha: 816f245a4e2afc92ac6119852e33524858410c41
+            config: defconfig
+            cc: "CC=aarch64-linux-gnu-gcc-10"
+            gccver: "10"
+            localversion: "-perf"
+            mode: full
+            zero_versions: "1"
 
+          - name: ox-4.14.186
+            kernel_version: "4.14.186"
+            sha: e570b0fb2f3d68ab664e84fc480dee5875d69510
+            config: defconfig
+            cc: "CC=aarch64-linux-gnu-gcc-10"
+            gccver: "10"
+            mode: full
+            zero_versions: "1"
 
+          - name: ox-4.19.81
+            kernel_version: "4.19.81"
+            sha: c8532f7af6a69f9fa53dc34299c6fc2714877387
+            config: defconfig
+            cc: "CC=aarch64-linux-gnu-gcc-10"
+            gccver: "10"
+            localversion: "-perf"
+            mode: full
+            zero_versions: "1"
 
+          - name: ox-4.19.113
+            kernel_version: "4.19.113"
+            sha: 248555d63cdf7ffe4dad1a9f82aa61a427d84aff
+            config: defconfig
+            cc: "CC=aarch64-linux-gnu-gcc-10"
+            gccver: "10"
+            localversion: "-perf"
+            mode: full
+            zero_versions: "1"
 
+          - name: ox-4.19.157
+            kernel_version: "4.19.157"
+            sha: 8ee67bc84307402911226ec40195f633ebfcac0d
+            config: defconfig
+            cc: "CC=aarch64-linux-gnu-gcc-10"
+            gccver: "10"
+            localversion: "-perf"
+            mode: full
+            zero_versions: "1"
 
+          - name: ox-4.19.191
+            kernel_version: "4.19.191"
+            sha: 011b73c995f35959b39ccde045addbc1862fa3e6
+            config: defconfig
+            cc: "CC=aarch64-linux-gnu-gcc-10"
+            gccver: "10"
+            mode: full
+            zero_versions: "1"
 
+          - name: ox-5.4.147
+            kernel_version: "5.4.147"
+            ref: android12-5.4.147_r00
+            config: gki_defconfig
+            cc: "CC=aarch64-linux-gnu-gcc-10"
+            gccver: "10"
+            localversion: "-qgki"
+            mode: full
+            zero_versions: "1"
 
           - name: ox-5.10.198
             kernel_version: "5.10.198"
@@ -54,14 +133,13 @@ jobs:
             mode: full
             zero_versions: "1"
 
-          - name: ox-6.6.118
-            kernel_version: "6.6.118"
-            ref: android15-6.6.118_r00
-            localversion: "-android15-8-gb1422e39c313-abogki552867473-4k"
+          - name: ox-6.6.66
+            kernel_version: "6.6.66"
+            ref: android15-6.6.66_r00
             config: gki_defconfig
             cc: "LLVM=-18"
             llvmver: "18"
-            mode: modpost
+            mode: full
             zero_versions: "1"
 
           - name: ox-6.12.58
@@ -70,7 +148,7 @@ jobs:
             config: gki_defconfig
             cc: "LLVM=-19"
             llvmver: "19"
-            mode: modpost
+            mode: full
             zero_versions: "1"
 
           - name: ox-6.18.21
@@ -79,7 +157,7 @@ jobs:
             config: gki_defconfig
             cc: "LLVM=-21"
             llvmver: "21"
-            mode: modpost
+            mode: full
             zero_versions: "1"
 
     name: ${{ matrix.name }}
@@ -134,7 +212,15 @@ jobs:
             sudo apt-get $APT install -y --no-install-recommends $PKGS
           fi
           if [ -n "${{ matrix.gccver }}" ]; then
-            sudo apt-get $APT install -y --no-install-recommends gcc-${{ matrix.gccver }}-aarch64-linux-gnu || true
+            sudo apt-get $APT install -y --no-install-recommends \
+              gcc-${{ matrix.gccver }}-aarch64-linux-gnu \
+              g++-${{ matrix.gccver }}-aarch64-linux-gnu || true
+            # 装不上就建兼容软链，保证 CC=aarch64-linux-gnu-gcc-N 能用
+            if ! command -v aarch64-linux-gnu-gcc-${{ matrix.gccver }} >/dev/null 2>&1; then
+              echo "!! gcc-${{ matrix.gccver }} 不可用，回退到默认交叉 gcc"
+              sudo ln -sf "$(command -v aarch64-linux-gnu-gcc)" \
+                /usr/local/bin/aarch64-linux-gnu-gcc-${{ matrix.gccver }}
+            fi
           fi
           if [ -n "${{ matrix.llvmver }}" ]; then
             wget -4 -qO /tmp/llvm.sh --tries=8 --timeout=60 https://apt.llvm.org/llvm.sh
@@ -379,96 +465,8 @@ jobs:
             ko/ox-*.ko
           if-no-files-found: error
 
-  build-tarball:
-    runs-on: ubuntu-22.04
-    timeout-minutes: 150
-    strategy:
-      fail-fast: false
-      max-parallel: 9
-      matrix:
-        include:
-          - { name: ox-4.9.186,   ver: "4.9.186",   localversion: "-perf" }
-          - { name: ox-4.14.117,  ver: "4.14.117",  localversion: "-perf" }
-          - { name: ox-4.14.180,  ver: "4.14.180",  localversion: "-perf" }
-          - { name: ox-4.14.186,  ver: "4.14.186",  localversion: "" }
-          - { name: ox-4.19.81,   ver: "4.19.81",   localversion: "-perf" }
-          - { name: ox-4.19.113,  ver: "4.19.113",  localversion: "-perf" }
-          - { name: ox-4.19.157,  ver: "4.19.157",  localversion: "-perf" }
-          - { name: ox-4.19.191,  ver: "4.19.191",  localversion: "" }
-          - { name: ox-5.4.147,   ver: "5.4.147",   localversion: "-qgki" }
-
-    name: ${{ matrix.name }}
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install clang-14 toolchain
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq \
-            clang-14 lld-14 llvm-14 \
-            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
-            bc bison flex libssl-dev libelf-dev xz-utils curl python3
-          clang-14 --version | head -1
-          aarch64-linux-gnu-gcc --version | head -1
-
-      - name: Expose unprefixed LLVM 14
-        run: |
-          sudo mkdir -p /usr/local/llvm-shim
-          for t in clang clang++ ld.lld lld llvm-ar llvm-nm llvm-objcopy llvm-objdump \
-                   llvm-readelf llvm-strip llvm-size llvm-ranlib llvm-as llvm-dis \
-                   llvm-link llvm-addr2line llvm-profdata; do
-            src="/usr/lib/llvm-14/bin/$t"
-            [ -x "$src" ] && sudo ln -sf "$src" "/usr/local/llvm-shim/$t" || true
-          done
-          echo "/usr/local/llvm-shim" >> "$GITHUB_PATH"
-
-      - name: Build ox.ko
-        env:
-          MAKE_EXTRA: "LLVM=1"
-          LOCALVERSION_STR: ${{ matrix.localversion }}
-          FULL_BUILD: "1"
-          JOBS: 4
-        run: |
-          chmod +x scripts/build_kernel.sh
-          ./scripts/build_kernel.sh "${{ matrix.ver }}" "$PWD/out"
-
-      - name: Zero __versions
-        run: |
-          KO="out/ox-${{ matrix.ver }}.ko"
-          if python3 tools/zero_versions.py "$KO"; then
-            echo "[OK] __versions 清零"
-          else
-            echo "[WARN] 无 __versions 段（无 symvers 构建），等价 0CRC"
-          fi
-
-      - name: Check vermagic
-        run: |
-          KO="out/ox-${{ matrix.ver }}.ko"
-          readelf -p .modinfo "$KO" | grep vermagic || true
-          modinfo -F vermagic "$KO" 2>/dev/null || true
-
-      - name: Build flash script
-        run: |
-          set -eu
-          KV="${{ matrix.ver }}"
-          mkdir -p dist ko
-          cp "out/ox-${KV}.ko" "ko/ox-${KV}.ko"
-          python3 scripts/mksh.py "ko/ox-${KV}.ko" -o dist
-          ls -l dist ko
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.name }}
-          path: |
-            dist/ox-*.sh
-            ko/ox-*.ko
-          if-no-files-found: error
-
-
   collect:
-    needs: [build, build-tarball]
+    needs: build
     if: always()
     runs-on: ubuntu-22.04
     timeout-minutes: 30
