@@ -39,7 +39,10 @@ def sections(d):
         end = strtab.find(b'\0', nameoff)
         name = strtab[nameoff:end if end >= 0 else None].decode('latin1')
         size = struct.unpack_from('<Q', d, hdr + 32)[0]
-        out.append({'idx': i, 'name': name, 'hdr': hdr, 'size': size})
+        sh_type = struct.unpack_from('<I', d, hdr + 4)[0]
+        sh_flags = struct.unpack_from('<Q', d, hdr + 8)[0]
+        out.append({'idx': i, 'name': name, 'hdr': hdr, 'size': size,
+                    'type': sh_type, 'flags': sh_flags})
     return out
 
 
@@ -92,9 +95,16 @@ def main(argv):
             print('原文件已备份: %s' % bak)
     changed = 0
     for s in hit:
-        if s['size'] == 0:
-            continue
-        struct.pack_into('<Q', data, s['hdr'] + 32, 0)
+        # 关键：不能只把 sh_size 设 0。
+        # 内核查版本时先 find_sec("__versions")，它只看 SHF_ALLOC 和名字，
+        # 段还在就会返回索引；接着 num_versions = sh_size/4 = 0，
+        # 循环一次都不跑，check_version 直接 return 0 -> -EINVAL。
+        # 所以要同时去掉 SHF_ALLOC 并把类型改成 SHT_NULL，
+        # 让 find_sec 直接跳过 -> versindex=0 -> try_to_force_load()。
+        struct.pack_into('<Q', data, s['hdr'] + 32, 0)   # sh_size = 0
+        if s['flags'] & 0x2:
+            struct.pack_into('<Q', data, s['hdr'] + 8, s['flags'] & ~0x2)
+        struct.pack_into('<I', data, s['hdr'] + 4, 0)    # sh_type = SHT_NULL
         changed += 1
     if out == src:
         with open(out, 'r+b') as f:
