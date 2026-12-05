@@ -1,11 +1,16 @@
 /* process.c —— 目标进程绑定与模块基址 */
 
+#include <linux/version.h>
 #include <linux/module.h>
 #include <linux/kernel.h>
 #include <linux/sched.h>
 /* linux/sched/mm.h 是 4.11 才拆出来的，4.9 没有 */
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 11, 0)
 #include <linux/sched/mm.h>
+#else
+/* 4.9 / 4.10 没有 sched/mm.h，这两个原型在 sched.h 里；重复声明仅作保险 */
+extern struct mm_struct *get_task_mm(struct task_struct *task);
+extern void mmput(struct mm_struct *);
 #endif
 #include <linux/pid.h>
 #include <linux/mm.h>
