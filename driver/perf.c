@@ -1,5 +1,9 @@
 /* perf.c —— do_vfs_ioctl 硬件断点与 fd 下发 */
 
+#include "compat.h"
+
+#if !OX_USE_KPROBE
+
 #include <linux/module.h>
 #include <linux/kernel.h>
 #include <linux/perf_event.h>
@@ -189,3 +193,10 @@ void ox_perf_remove(void)
 		ox_events[i] = NULL;
 	}
 }
+
+#else /* OX_USE_KPROBE */
+
+/* 5.10+ 走 kprobe 方案，本文件留空，避免引用 perf_event_* */
+int ox_perf_unused;
+
+#endif /* !OX_USE_KPROBE */

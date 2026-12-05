@@ -1,5 +1,9 @@
 /* kprobe.c —— kprobe 版 fd 下发（5.10+） */
 
+#include "compat.h"
+
+#if OX_USE_KPROBE
+
 #include <linux/module.h>
 #include <linux/kernel.h>
 #include <linux/kprobes.h>
@@ -174,3 +178,10 @@ void ox_kprobe_remove(void)
 		ox_kp_registered = 0;
 	}
 }
+
+#else /* !OX_USE_KPROBE */
+
+/* 4.x/5.4 走 perf 方案，本文件留空，避免引用 register_kprobe */
+int ox_kprobe_unused;
+
+#endif /* OX_USE_KPROBE */

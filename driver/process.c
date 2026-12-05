@@ -3,7 +3,10 @@
 #include <linux/module.h>
 #include <linux/kernel.h>
 #include <linux/sched.h>
+/* linux/sched/mm.h 是 4.11 才拆出来的，4.9 没有 */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 11, 0)
 #include <linux/sched/mm.h>
+#endif
 #include <linux/pid.h>
 #include <linux/mm.h>
 #include <linux/fs.h>
