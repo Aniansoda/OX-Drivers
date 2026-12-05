@@ -6,6 +6,7 @@
 #include <linux/fs.h>
 #include <linux/mutex.h>
 #include <linux/slab.h>
+#include <asm/memory.h>
 
 #include "comm.h"
 #include "compat.h"
@@ -18,6 +19,15 @@
 #include "sharemem.h"
 #include "hide.h"
 #include "ioctl.h"
+
+/*
+ * 排查开关：默认 1。
+ * ox_arm=0 时只做 init（符号解析 + 共享页 + 隐藏），不安装 kprobe/perf 探针，
+ * 用于确认「卡死是否由探针引起」。
+ */
+static int ox_arm = 1;
+module_param(ox_arm, int, 0644);
+MODULE_PARM_DESC(ox_arm, "1=安装 fd 下发探针(默认), 0=只初始化不装探针");
 
 int ox_vertical;
 int ox_msg;
@@ -56,19 +66,33 @@ static int __init ox_init(void)
 	mutex_init(&ox_touch_lock);
 	mutex_init(&ox_coord_lock);
 
-	ret = ox_sym_init();
-	if (ret)
-		return ret;
+	pr_info("ox: init start, arm=%d\n", ox_arm);
 
+	ret = ox_sym_init();
+	if (ret) {
+		pr_err("ox: sym_init failed %d\n", ret);
+		return ret;
+	}
+	pr_info("ox: sym ok, do_vfs_ioctl=%px input_dev_list=%px\n",
+		(void *)ox_do_vfs_ioctl, (void *)ox_input_dev_list);
+
+	if (ox_arm) {
 #if OX_USE_KPROBE
-	ret = ox_kprobe_install();
-	if (ret)
-		pr_warn("ox: kprobe install failed (%d)\n", ret);
+		ret = ox_kprobe_install();
+		if (ret)
+			pr_warn("ox: kprobe install failed (%d)\n", ret);
+		else
+			pr_info("ox: kprobe armed\n");
 #else
-	ret = ox_perf_install();
-	if (ret)
-		pr_warn("ox: perf breakpoint install failed (%d)\n", ret);
+		ret = ox_perf_install();
+		if (ret)
+			pr_warn("ox: perf breakpoint install failed (%d)\n", ret);
+		else
+			pr_info("ox: perf breakpoint armed\n");
 #endif
+	} else {
+		pr_info("ox: arm=0, skip probe install\n");
+	}
 
 	ret = ox_shared_alloc();
 	if (ret)
@@ -81,7 +105,11 @@ static int __init ox_init(void)
 		return ret;
 	}
 
+	pr_info("ox: shared page ok, pfn=%lu\n",
+		(unsigned long)__pa(ox_shared) >> PAGE_SHIFT);
+
 	ox_hide_module();
+	pr_info("ox: init done\n");
 
 	return 0;
 }

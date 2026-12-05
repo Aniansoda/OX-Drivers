@@ -209,7 +209,8 @@ int ox_kprobe_install(void)
 		ret = register_kprobe(&ox_kp);
 		if (!ret) {
 			ox_kp_registered = 1;
-			pr_info("ox: kprobe on %s ok\n", ox_kp_sym);
+			pr_info("ox: kprobe on %s addr=%px ok\n",
+				ox_kp_sym, ox_kp.addr);
 			return 0;
 		}
 		pr_warn("ox: kprobe on %s failed (%d)\n", ox_kp_sym, ret);

@@ -81,8 +81,12 @@ int ox_shared_mmap(struct file *file, struct vm_area_struct *vma)
 	if (!ox_shared)
 		return -EINVAL;
 
-	if (ox_shared_pfn(&pfn))
+	if (ox_shared_pfn(&pfn)) {
+		pr_err("ox: shared pfn invalid, ware=%px\n", ox_shared);
 		return -EFAULT;
+	}
+
+	pr_info("ox: mmap ware=%px pfn=%lu\n", ox_shared, pfn);
 
 	vsize = vma->vm_end - vma->vm_start;
 	if (vsize > OX_SHARED_SIZE)

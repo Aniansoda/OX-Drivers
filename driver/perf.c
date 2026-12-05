@@ -176,6 +176,8 @@ int ox_perf_install(void)
 		msleep(20);
 	}
 
+	pr_info("ox: perf armed on %d cpu(s), addr=%px\n", ok,
+		(void *)ox_do_vfs_ioctl);
 	return ok ? 0 : -ENODEV;
 }
 
