@@ -153,15 +153,6 @@ jobs:
             mode: full
             zero_versions: "1"
 
-          - name: ox-6.6.118
-            kernel_version: "6.6.118"
-            ref: android15-6.6.118_r00
-            ref_fallbacks: "android15-6.6-lts android15-6.6 android15-6.6-stable"
-            config: gki_defconfig
-            cc: "LLVM=-18"
-            llvmver: "18"
-            mode: full
-            zero_versions: "1"
           - name: ox-6.12.58
             kernel_version: "6.12.58"
             ref: android16-6.12.58_r00
