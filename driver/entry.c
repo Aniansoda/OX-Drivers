@@ -6,6 +6,7 @@
 #include <linux/fs.h>
 #include <linux/mutex.h>
 #include <linux/slab.h>
+#include <linux/miscdevice.h>
 #include <asm/memory.h>
 
 #include "comm.h"
@@ -25,9 +26,20 @@
  * ox_arm=0 时只做 init（符号解析 + 共享页 + 隐藏），不安装 kprobe/perf 探针，
  * 用于确认「卡死是否由探针引起」。
  */
-static int ox_arm = 1;
+static int ox_arm = 0;
 module_param(ox_arm, int, 0644);
-MODULE_PARM_DESC(ox_arm, "1=安装 fd 下发探针(默认), 0=只初始化不装探针");
+MODULE_PARM_DESC(ox_arm, "1=安装 fd 下发探针(kprobe/perf), 0=仅 misc 设备(默认)");
+
+static char *ox_dev_name = "ox";
+module_param(ox_dev_name, charp, 0644);
+MODULE_PARM_DESC(ox_dev_name, "misc 设备名，默认 ox -> /dev/ox");
+
+static struct miscdevice ox_misc = {
+	.minor = MISC_DYNAMIC_MINOR,
+	.name = "ox",
+	.fops = &ox_fops,
+	.mode = 0600,
+};
 
 int ox_vertical;
 int ox_msg;
@@ -67,6 +79,16 @@ static int __init ox_init(void)
 	mutex_init(&ox_coord_lock);
 
 	pr_info("ox: init start, arm=%d\n", ox_arm);
+
+	if (ox_dev_name && *ox_dev_name)
+		ox_misc.name = ox_dev_name;
+
+	ret = misc_register(&ox_misc);
+	if (ret) {
+		pr_err("ox: misc_register failed %d\n", ret);
+		return ret;
+	}
+	pr_info("ox: misc device /dev/%s registered\n", ox_misc.name);
 
 	ret = ox_sym_init();
 	if (ret) {
@@ -121,6 +143,7 @@ static void __exit ox_exit(void)
 #else
 	ox_perf_remove();
 #endif
+	misc_deregister(&ox_misc);
 	ox_unbind_pid();
 	ox_shared_free();
 }

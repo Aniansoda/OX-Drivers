@@ -67,6 +67,8 @@ extern "C" {
 #define OX_OP_RELEASE       0x6b00u  /* 清 PageReserved + kfree 共享页 */
 
 /* 触发 fd 下发的魔数（do_vfs_ioctl 断点匹配 regs->regs[2]） */
+#define OX_DEV_MISC          "/dev/ox"
+
 #define OX_FD_MAGIC         0x666u
 
 /* 共享页状态字节（ware[1]） */
@@ -209,13 +211,23 @@ static inline int ox_open(int any_fd)
     return req.fd;
 }
 
-/* 便捷版：自己开 /dev/null 当跳板 */
+/* 主路径：直接打开 misc 设备（稳定，不依赖任何内核 hook） */
+static inline int ox_open_dev(const char *path)
+{
+    return open(path ? path : OX_DEV_MISC, O_RDWR);
+}
+
+/* 回退路径：用探针下发 fd（需 insmod ox_arm=1） */
 static inline int ox_open_self(void)
 {
+    int fd = ox_open_dev(OX_DEV_MISC);
+    if (fd >= 0)
+        return fd;
+
     int t = open("/dev/null", O_RDONLY);
     if (t < 0)
         return -1;
-    int fd = ox_open(t);
+    fd = ox_open(t);
     close(t);
     return fd;
 }

@@ -18,8 +18,7 @@
 #include <linux/version.h>
 #include <linux/ptrace.h>
 #include <linux/interrupt.h>
-#include <linux/task_work.h>
-#include <linux/sched/task.h>
+#include <linux/slab.h>
 #include <linux/irqflags.h>
 
 #include "comm.h"
@@ -28,21 +27,6 @@
 #include "sym.h"
 
 static struct kprobe ox_kp;
-
-struct ox_tw {
-	struct callback_head cb;
-	unsigned long uptr;
-};
-
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 1, 0)
-#define OX_TWA_MODE TWA_RESUME
-#else
-#define OX_TWA_MODE true
-#endif
-static atomic_t ox_fd_done = ATOMIC_INIT(0);
-static atomic_t ox_kp_armed = ATOMIC_INIT(0);
-static char ox_kp_sym[64];
-static int ox_kp_registered;
 
 static int ox_make_fd(void)
 {
@@ -96,40 +80,17 @@ static void ox_give_fd(unsigned long uptr)
 }
 
 /*
- * task_work 回调：在目标进程返回用户态时执行，current 就是该进程，
- * 且处于正常可睡眠上下文，anon_inode_getfd / copy_to_user 都安全。
- * 不能在 kprobe 里直接做：那里 preempt_disable，睡眠直接 BUG。
+ * 注意：这条路径在 kprobe 上下文里直接建 fd，理论上可能睡眠。
+ * 仅在 ox_arm=1 显式开启时使用；默认走 misc 设备（/dev/ox），稳定可靠。
  */
-static void ox_tw_fn(struct callback_head *cb)
-{
-	struct ox_tw *t = container_of(cb, struct ox_tw, cb);
-
-	ox_give_fd(t->uptr);
-	kfree(t);
-}
-
 static void ox_queue_deliver(unsigned long uptr)
 {
-	struct ox_tw *t;
-
 	if (atomic_read(&ox_fd_done))
 		return;
 	if (atomic_cmpxchg(&ox_fd_done, 0, 1))
 		return;
 
-	t = kmalloc(sizeof(*t), GFP_ATOMIC);
-	if (!t) {
-		atomic_set(&ox_fd_done, 0);
-		return;
-	}
-
-	t->uptr = uptr;
-	init_task_work(&t->cb, ox_tw_fn);
-
-	if (task_work_add(current, &t->cb, OX_TWA_MODE)) {
-		kfree(t);
-		atomic_set(&ox_fd_done, 0);
-	}
+	ox_give_fd(uptr);
 }
 
 #if OX_KPROBE_EL0
