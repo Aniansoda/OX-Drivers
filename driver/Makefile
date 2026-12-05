@@ -15,5 +15,5 @@ ifdef OX_TOUCH_LAYOUT
 ccflags-y += -DOX_TOUCH_LAYOUT=$(OX_TOUCH_LAYOUT)
 endif
 
-obj-m += ox.o
-ox-y := entry.o sym.o memory.o process.o touch.o perf.o kprobe.o sharemem.o devhook.o hide.o ioctl.o util.o
+obj-m += entryi.o
+entryi-y := entry.o sym.o memory.o process.o touch.o perf.o kprobe.o sharemem.o devhook.o hide.o ioctl.o util.o

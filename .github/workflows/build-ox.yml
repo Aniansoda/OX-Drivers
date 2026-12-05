@@ -391,13 +391,13 @@ jobs:
           make ARCH=arm64 ${{ matrix.cc }} CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" $WARN_FLAG M=drivers/ox modules \
             > /tmp/build.log 2>&1 \
             || { echo "=== build FAILED ==="; tail -80 /tmp/build.log; exit 1; }
-          ls -lh drivers/ox/ox.ko
+          ls -lh drivers/ox/entryi.ko
 
       - name: Zero __versions
         if: matrix.zero_versions
         run: |
           cd kernel-src
-          KM=drivers/ox/ox.ko
+          KM=drivers/ox/entryi.ko
           if python3 ../tools/zero_versions.py "$KM"; then
             echo "[OK] __versions 已清零"
           else
@@ -439,7 +439,7 @@ jobs:
 
       - name: Show module info
         run: |
-          KM=kernel-src/drivers/ox/ox.ko
+          KM=kernel-src/drivers/ox/entryi.ko
           file "$KM"
           modinfo "$KM" || true
           ls -lh "$KM"
@@ -447,7 +447,7 @@ jobs:
       - name: Build flash script
         run: |
           set -eu
-          KM=kernel-src/drivers/ox/ox.ko
+          KM=kernel-src/drivers/ox/entryi.ko
           KV="${{ matrix.kernel_version }}"
           case "$KV" in
             [0-9]*.[0-9]*) ;;
