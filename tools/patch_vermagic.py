@@ -68,6 +68,9 @@ def main(argv):
 
     path = argv[1]
     target = argv[2].strip()
+    # 允许只给版本段（同 Wind 的 release），尾部从原 vermagic 继承
+    if ' ' not in target:
+        pass
     dry = '-n' in argv or '--dry-run' in argv
 
     d = bytearray(open(path, 'rb').read())
@@ -75,6 +78,13 @@ def main(argv):
 
     cur = read_vermagic(d, secs)
     print('原 vermagic: %s' % (cur or '(无)'))
+
+    # 与 Wind 的 fix_vermagic 一致：target 若不含空格，则只替换版本段，
+    # 尾部（SMP preempt mod_unload modversions aarch64）沿用原值。
+    if ' ' not in target and cur and ' ' in cur:
+        suffix = cur.split(' ', 1)[1]
+        target = target + ' ' + suffix
+        print('仅替换版本段，尾部沿用: %s' % target)
     print('新 vermagic: %s' % target)
 
     if not target:

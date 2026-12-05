@@ -150,7 +150,7 @@ jobs:
             llvmver: "18"
             mode: full
             zero_versions: "1"
-            vermagic: "6.6.118-android15-8-gb1422e39c313-abogki552867473-4k SMP preempt mod_unload modversions aarch64"
+            vermagic: "6.6.118-android15-8-gb1422e39c313-abogki552867473-4k"
 
           - name: ox-6.12.58
             kernel_version: "6.12.58"
