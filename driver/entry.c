@@ -29,11 +29,11 @@
  */
 /*
  * 通讯通道默认值按内核版本定:
- *   < 5.7  -> 原版 OX 方案 (perf 断点 / kprobe + anon_inode_getfd 下发 fd)
- *   >= 5.7 -> io_uring_enter 寄生 (Windows 风格 kretprobe 夹带, 无 fd)
+ *   < 5.4  -> 原版 OX 方案 (perf 断点 / kprobe + anon_inode_getfd 下发 fd)
+ *   >= 5.4 -> io_uring_enter 寄生 (kretprobe 夹带, 无 fd)
  * 两侧都可以用参数强制覆盖。
  */
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 7, 0)
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0)
 #define OX_ARM_DEFAULT   0
 #define OX_PARAS_DEFAULT 1
 #else
@@ -141,6 +141,18 @@ static int __init ox_init(void)
 		(void *)ox_do_vfs_ioctl, (void *)ox_input_dev_list,
 		(void *)ox_filp_open);
 
+
+
+	printk(KERN_EMERG "ox: before uring\n");
+	if (ox_paras) {
+		ret = ox_uring_init();
+		if (ret) {
+			pr_warn("ox: uring unavailable (%d)\n", ret);
+			/* 内核没开 CONFIG_IO_URING 时自动回退到原版探针 */
+			if (!ox_arm && OX_ARM_DEFAULT == 0)
+				ox_arm = 1;
+		}
+	}
 	if (ox_arm) {
 #if OX_USE_KPROBE
 		ret = ox_kprobe_install();
@@ -157,13 +169,6 @@ static int __init ox_init(void)
 #endif
 	} else {
 		pr_info("ox: arm=0, skip probe install\n");
-	}
-
-	printk(KERN_EMERG "ox: before uring\n");
-	if (ox_paras) {
-		ret = ox_uring_init();
-		if (ret)
-			pr_warn("ox: uring paras unavailable (%d), falling back\n", ret);
 	}
 
 	printk(KERN_EMERG "ox: before shared_alloc\n");

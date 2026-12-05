@@ -284,8 +284,8 @@ static inline long ox_uring_call(unsigned int op, unsigned long arg)
 
 /*
  * 选通道: 只做判断, 不打印任何东西。
- *   1. uname 拿内核版本, < 5.7 直接走原版探针方案
- *   2. >= 5.7 再向驱动发一次 PING, 看 uring 通道是否真的注册上了
+ *   1. uname 拿内核版本, < 5.4 直接走原版探针方案
+ *   2. >= 5.4 再向驱动发一次 PING, 看 uring 通道是否真的注册上了
  *      (CONFIG_IO_URING 关掉时驱动挂不上探针, PING 就没有应答)
  * 结果缓存, 每个进程只探测一次。
  */
@@ -302,7 +302,7 @@ static inline int ox_chan_detect(void)
 
     if (uname(&u) == 0 &&
         sscanf(u.release, "%d.%d", &maj, &min) == 2 &&
-        (maj > 5 || (maj == 5 && min >= 7))) {
+        (maj > 5 || (maj == 5 && min >= 4))) {
         if ((uint32_t)ox_uring_raw(OX_OP_PING, 0) == (uint32_t)OX_PING_REPLY)
             cached = OX_CHAN_URING;
     }
