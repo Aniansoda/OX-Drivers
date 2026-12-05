@@ -480,6 +480,21 @@ jobs:
           mkdir -p dist ko
           cp "$KM" "ko/ox-${KV}.ko"
           python3 scripts/mksh.py "ko/ox-${KV}.ko" -o dist --fvm /tmp/fixvermagic
+          # 校验: 行首标记必须存在, 且 sed 提取结果必须与 ko 逐字节一致
+          python3 - "dist/ox-${KV}.sh" "ko/ox-${KV}.ko" <<'PY'
+          import sys
+          sh, ko = sys.argv[1], sys.argv[2]
+          d = open(sh, 'rb').read()
+          ref = open(ko, 'rb').read()
+          mark = b'\n# END OF THE SCRIPT\n'
+          k = d.rfind(mark)
+          if k < 0:
+              raise SystemExit('::error::脚本缺少行首 "# END OF THE SCRIPT" 标记')
+          tail = d[k + len(mark):]
+          if tail != ref:
+              raise SystemExit('::error::sed 提取结果与 ko 不一致 (%d vs %d)' % (len(tail), len(ref)))
+          print('脚本自检 OK: 尾部 %d 字节, ELF=%s' % (len(tail), tail[:4]))
+          PY
           python3 - "dist/ox-${KV}.sh" "dist/ox-${KV}.zip" <<'PY'
           import sys, zipfile
           sh, out = sys.argv[1], sys.argv[2]
