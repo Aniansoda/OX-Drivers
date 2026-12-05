@@ -22,7 +22,10 @@
  * 原版 5.10/5.15/6.1 的 .modinfo 里就有这条 import_ns。
  * 4.x / 5.4 的 filp_open 是普通导出，不需要。
  */
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 13, 0)
+/* 6.13 起 MODULE_IMPORT_NS 改为只接受字符串字面量 */
+MODULE_IMPORT_NS("VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver");
+#elif LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
 MODULE_IMPORT_NS(VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver);
 #endif
 
