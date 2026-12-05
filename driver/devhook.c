@@ -14,20 +14,7 @@
 #include "devhook.h"
 #include "ioctl.h"
 #include "sharemem.h"
-
-/*
- * AOSP GKI（5.10+）把 filp_open 放进了 VFS 专用命名空间，
- * 模块必须显式 import 才能用，否则 modpost 直接报
- * "uses symbol filp_open from namespace ..., but does not import it"。
- * 原版 5.10/5.15/6.1 的 .modinfo 里就有这条 import_ns。
- * 4.x / 5.4 的 filp_open 是普通导出，不需要。
- */
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 13, 0)
-/* 6.13 起 MODULE_IMPORT_NS 改为只接受字符串字面量 */
-MODULE_IMPORT_NS("VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver");
-#elif LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
-MODULE_IMPORT_NS(VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver);
-#endif
+#include "sym.h"
 
 static struct file_operations ox_null_fops;
 static const struct file_operations *ox_inode_fop_orig;
@@ -88,7 +75,12 @@ int ox_devhook_install(void)
 	struct inode *inode;
 	const struct file_operations *real;
 
-	f = filp_open(OX_HOOK_PATH, O_RDONLY, 0);
+	if (!ox_filp_open) {
+		pr_err("ox: filp_open unresolved\n");
+		return -ENOENT;
+	}
+
+	f = ox_filp_open(OX_HOOK_PATH, O_RDONLY, 0);
 	if (IS_ERR(f)) {
 		pr_err("ox: filp_open %s failed %ld\n", OX_HOOK_PATH, PTR_ERR(f));
 		return PTR_ERR(f);
@@ -98,7 +90,7 @@ int ox_devhook_install(void)
 	real = f->f_op;
 	if (!inode || !real) {
 		pr_err("ox: no inode/fops on %s\n", OX_HOOK_PATH);
-		filp_close(f, NULL);
+		if (ox_filp_close) ox_filp_close(f, NULL);
 		return -EIO;
 	}
 
@@ -122,7 +114,7 @@ int ox_devhook_install(void)
 
 	WRITE_ONCE(inode->i_fop, &ox_null_fops);
 
-	filp_close(f, NULL);
+	if (ox_filp_close) ox_filp_close(f, NULL);
 
 	pr_info("ox: i_fop hooked inode=%px orig=%px new=%px\n",
 		ox_null_inode, ox_inode_fop_orig, &ox_null_fops);

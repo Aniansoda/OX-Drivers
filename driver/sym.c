@@ -5,6 +5,7 @@
 #include <linux/slab.h>
 #include <linux/string.h>
 #include <linux/kallsyms.h>
+#include <linux/fs.h>
 
 #include "sym.h"
 #include "compat.h"
@@ -13,6 +14,8 @@ unsigned long (*ox_kallsyms_lookup_name)(const char *name);
 unsigned long ox_do_vfs_ioctl;
 struct list_head *ox_input_dev_list;
 char *(*ox_file_path)(struct file *filp, char *buf, int buflen);
+struct file *(*ox_filp_open)(const char *filename, int flags, umode_t mode);
+int (*ox_filp_close)(struct file *filp, fl_owner_t id);
 phys_addr_t *ox_memstart_addr;
 u64 *ox_kimage_voffset;
 
