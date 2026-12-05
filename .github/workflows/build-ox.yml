@@ -150,7 +150,6 @@ jobs:
             llvmver: "18"
             mode: full
             zero_versions: "1"
-            vermagic: "6.6.118-android15-8-gb1422e39c313-abogki552867473-4k"
 
           - name: ox-6.12.58
             kernel_version: "6.12.58"
@@ -438,20 +437,18 @@ jobs:
           print('      %s' % vm[0].decode())
           PY
 
-      - name: Patch vermagic to target device
-        if: ${{ matrix.vermagic != '' && matrix.vermagic != null }}
-        run: |
-          set -eu
-          KM=kernel-src/drivers/ox/entryi.ko
-          python3 ../tools/patch_vermagic.py "$KM" "${{ matrix.vermagic }}"
-          modinfo -F vermagic "$KM" || true
-
       - name: Show module info
         run: |
           KM=kernel-src/drivers/ox/entryi.ko
           file "$KM"
           modinfo "$KM" || true
           ls -lh "$KM"
+
+      - name: Build fixvermagic tool
+        run: |
+          aarch64-linux-gnu-gcc -Os -s -static -o /tmp/fixvermagic tools/fixvermagic.c
+          ls -lh /tmp/fixvermagic
+          aarch64-linux-gnu-objdump -f /tmp/fixvermagic | head -3 || true
 
       - name: Build flash script
         run: |
@@ -464,7 +461,7 @@ jobs:
           esac
           mkdir -p dist ko
           cp "$KM" "ko/ox-${KV}.ko"
-          python3 scripts/mksh.py "ko/ox-${KV}.ko" -o dist
+          python3 scripts/mksh.py "ko/ox-${KV}.ko" -o dist --fvm /tmp/fixvermagic
           python3 - "dist/ox-${KV}.sh" "dist/ox-${KV}.zip" <<'PY'
           import sys, zipfile
           sh, out = sys.argv[1], sys.argv[2]
