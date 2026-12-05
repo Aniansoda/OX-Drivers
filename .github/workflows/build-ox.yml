@@ -133,6 +133,15 @@ jobs:
             mode: full
             zero_versions: "1"
 
+          - name: ox-6.1.57
+            kernel_version: "6.1.57"
+            ref: android14-6.1.57_r00
+            config: gki_defconfig
+            cc: "LLVM=-17"
+            llvmver: "17"
+            mode: full
+            zero_versions: "1"
+
           - name: ox-6.6.66
             kernel_version: "6.6.66"
             ref: android15-6.6.66_r00
