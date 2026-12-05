@@ -95,16 +95,18 @@ def main(argv):
             print('原文件已备份: %s' % bak)
     changed = 0
     for s in hit:
-        # 关键：不能只把 sh_size 设 0。
-        # 内核查版本时先 find_sec("__versions")，它只看 SHF_ALLOC 和名字，
-        # 段还在就会返回索引；接着 num_versions = sh_size/4 = 0，
-        # 循环一次都不跑，check_version 直接 return 0 -> -EINVAL。
-        # 所以要同时去掉 SHF_ALLOC 并把类型改成 SHT_NULL，
-        # 让 find_sec 直接跳过 -> versindex=0 -> try_to_force_load()。
-        struct.pack_into('<Q', data, s['hdr'] + 32, 0)   # sh_size = 0
-        if s['flags'] & 0x2:
-            struct.pack_into('<Q', data, s['hdr'] + 8, s['flags'] & ~0x2)
-        struct.pack_into('<I', data, s['hdr'] + 4, 0)    # sh_type = SHT_NULL
+        # 只把 sh_size 置 0, 段本身必须保留 (SHF_ALLOC 不能清, type 不能改).
+        #
+        # 6.x check_version():
+        #   num_versions = sh_size / sizeof(modversion_info) -> 0
+        #   for (...) 一次都不跑
+        #   pr_warn_once("no symbol version for %s") -> return 1  (放行)
+        # 只有 CRC 真不匹配才 goto bad_version -> return 0 -> -EINVAL.
+        #
+        # 若把段清成 SHT_NULL / 去掉 SHF_ALLOC, find_sec() 返回 0,
+        # 内核改走 try_to_force_load(), 它需要 CONFIG_MODULE_FORCE_LOAD;
+        # 没开该配置的内核返回 -ENOENT -> -EINVAL. 所以这里不能"更彻底".
+        struct.pack_into('<Q', data, s['hdr'] + 32, 0)
         changed += 1
     if out == src:
         with open(out, 'r+b') as f:
