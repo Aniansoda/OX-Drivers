@@ -17,6 +17,10 @@
 #include <linux/string.h>
 #include <linux/version.h>
 #include <linux/ptrace.h>
+#include <linux/interrupt.h>
+#include <linux/task_work.h>
+#include <linux/sched/task.h>
+#include <linux/irqflags.h>
 
 #include "comm.h"
 #include "compat.h"
@@ -24,6 +28,17 @@
 #include "sym.h"
 
 static struct kprobe ox_kp;
+
+struct ox_tw {
+	struct callback_head cb;
+	unsigned long uptr;
+};
+
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 1, 0)
+#define OX_TWA_MODE TWA_RESUME
+#else
+#define OX_TWA_MODE true
+#endif
 static atomic_t ox_fd_done = ATOMIC_INIT(0);
 static atomic_t ox_kp_armed = ATOMIC_INIT(0);
 static char ox_kp_sym[64];
@@ -57,24 +72,17 @@ static int ox_make_fd(void)
  * 在 kprobe handler 里调用，current 是发起 syscall 的用户进程，
  * get_unused_fd_flags() 装进的是这个进程的 fd 表。
  */
-static void ox_give_fd(struct pt_regs *regs, unsigned long uptr)
+static void ox_give_fd(unsigned long uptr)
 {
 	OX_FD_REQ req;
 	int fd;
-
-	if (atomic_read(&ox_fd_done))
-		return;
-	if (atomic_cmpxchg(&ox_fd_done, 0, 1))
-		return;
 
 	memset(&req, 0, sizeof(req));
 	req.fd = -1;
 
 	fd = ox_make_fd();
-	if (fd < 0) {
-		atomic_set(&ox_fd_done, 0);
+	if (fd < 0)
 		return;
-	}
 
 	ox_fd = fd;
 	req.fd = fd;
@@ -85,6 +93,43 @@ static void ox_give_fd(struct pt_regs *regs, unsigned long uptr)
 	}
 
 	ox_msg = 1;
+}
+
+/*
+ * task_work 回调：在目标进程返回用户态时执行，current 就是该进程，
+ * 且处于正常可睡眠上下文，anon_inode_getfd / copy_to_user 都安全。
+ * 不能在 kprobe 里直接做：那里 preempt_disable，睡眠直接 BUG。
+ */
+static void ox_tw_fn(struct callback_head *cb)
+{
+	struct ox_tw *t = container_of(cb, struct ox_tw, cb);
+
+	ox_give_fd(t->uptr);
+	kfree(t);
+}
+
+static void ox_queue_deliver(unsigned long uptr)
+{
+	struct ox_tw *t;
+
+	if (atomic_read(&ox_fd_done))
+		return;
+	if (atomic_cmpxchg(&ox_fd_done, 0, 1))
+		return;
+
+	t = kmalloc(sizeof(*t), GFP_ATOMIC);
+	if (!t) {
+		atomic_set(&ox_fd_done, 0);
+		return;
+	}
+
+	t->uptr = uptr;
+	init_task_work(&t->cb, ox_tw_fn);
+
+	if (task_work_add(current, &t->cb, OX_TWA_MODE)) {
+		kfree(t);
+		atomic_set(&ox_fd_done, 0);
+	}
 }
 
 #if OX_KPROBE_EL0
@@ -100,18 +145,27 @@ static int ox_kp_handler(struct kprobe *p, struct pt_regs *regs)
 	if (!atomic_read(&ox_kp_armed))
 		return 0;
 
+	/* kprobe 运行在 preempt_disable 的 trap 上下文，睡眠会 BUG */
+	if (in_interrupt() || irqs_disabled())
+		return 0;
+
+	/*
+	 * 原版协议（6.1 handler_pre 反汇编确认）：
+	 *   el0_svc_common(regs, scno, ...)  ->  regs[1] = scno
+	 *   用户 pt_regs:  regs[1] = ioctl cmd = 0x666
+	 *                  regs[2] = 用户缓冲指针
+	 */
+	if (regs->regs[1] != 29)	/* __NR_ioctl */
+		return 0;
+
 	ur = (struct pt_regs *)regs->regs[0];
 	if (!ur)
 		return 0;
 
-	/* arm64 系统调用号在 x8，不依赖 pt_regs->syscallno 字段名 */
-	if (ur->regs[8] != 29)	/* __NR_ioctl */
+	if (ur->regs[1] != OX_FD_MAGIC)
 		return 0;
 
-	if (ur->regs[2] != OX_FD_MAGIC)
-		return 0;
-
-	ox_give_fd(regs, ur->regs[3]);
+	ox_queue_deliver(ur->regs[2]);
 	return 0;
 }
 #else
@@ -127,7 +181,7 @@ static int ox_kp_handler(struct kprobe *p, struct pt_regs *regs)
 	if (regs->regs[2] != OX_FD_MAGIC)
 		return 0;
 
-	ox_give_fd(regs, regs->regs[3]);
+	ox_queue_deliver(regs->regs[3]);
 	return 0;
 }
 #endif

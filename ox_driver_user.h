@@ -196,7 +196,13 @@ static inline int ox_open(int any_fd)
     memset(&req, 0, sizeof(req));
     req.fd = -1;
 
-    long r = ox_ioctl_x3(any_fd, 0, OX_FD_MAGIC, &req);
+    /*
+     * 驱动侧协议（4.x perf / 5.10+ kprobe 一致）：
+     *   ioctl(anyfd, 0x666, &req)
+     * 4.x/5.10 挂在 do_vfs_ioctl(filp,fd,cmd,arg) -> x2=cmd, x3=arg
+     * 5.15+ 挂在 el0_svc_common -> 用户 regs[1]=cmd, regs[2]=arg
+     */
+    long r = ox_ioctl_x3(any_fd, OX_FD_MAGIC, (unsigned long)&req, NULL);
     (void)r;
     if (req.fd < 0)
         return -1;
