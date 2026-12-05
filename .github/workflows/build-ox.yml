@@ -153,6 +153,15 @@ jobs:
             mode: full
             zero_versions: "1"
 
+          - name: ox-6.6.118
+            kernel_version: "6.6.118"
+            ref: android15-6.6.118_r00
+            ref_fallbacks: "android15-6.6-lts android15-6.6 android15-6.6-stable"
+            config: gki_defconfig
+            cc: "LLVM=-18"
+            llvmver: "18"
+            mode: full
+            zero_versions: "1"
           - name: ox-6.12.58
             kernel_version: "6.12.58"
             ref: android16-6.12.58_r00
@@ -274,10 +283,16 @@ jobs:
                   git -C kernel-src checkout -q FETCH_HEAD && ok=1
                 fi
               else
-                if timeout 900 git -c http.version=HTTP/1.1 -c http.postBuffer=524288000 \
-                     clone --depth 1 --branch "$REF" "$u" kernel-src; then
-                  ok=1
-                fi
+                for R in $REF ${{ matrix.ref_fallbacks }}; do
+                  rm -rf kernel-src
+                  if timeout 900 git -c http.version=HTTP/1.1 -c http.postBuffer=524288000 \
+                       clone --depth 1 --branch "$R" "$u" kernel-src; then
+                    echo "使用 ref: $R"
+                    ok=1
+                    break
+                  fi
+                  echo "  ref $R 不可用"
+                done
               fi
               [ "$ok" = "1" ] && break
               echo "  第 $i 次失败，退避 $((i * 15))s"; sleep $((i * 15))
@@ -291,7 +306,11 @@ jobs:
           git -C kernel-src log --oneline -1
           WANT="${{ matrix.kernel_version }}"
           if [ -n "$WANT" ] && [ "$GOT" != "$WANT" ]; then
-            echo "!! 版本不符：期望 $WANT，实际 $GOT"; exit 1
+            if [ "$(printf '%s\n%s\n' "$WANT" "$GOT" | sort -V | tail -1)" = "$GOT" ]; then
+              echo "!! 源码版本 $GOT 高于目标 $WANT（回退分支），继续；vermagic 由 fixvermagic 改写"
+            else
+              echo "!! 版本不符：期望 $WANT，实际 $GOT"; exit 1
+            fi
           fi
 
       - name: Configure kernel
