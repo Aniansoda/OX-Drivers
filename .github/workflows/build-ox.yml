@@ -105,8 +105,10 @@ jobs:
             kernel_version: "5.4.147"
             ref: android12-5.4.147_r00
             config: gki_defconfig
-            cc: "CC=aarch64-linux-gnu-gcc-10"
-            gccver: "10"
+            cc: "LLVM=1"
+            llvmver: "14"
+            llvm_unprefixed: "1"
+            no_lto: "1"
             localversion: "-qgki"
             mode: full
             zero_versions: "1"
