@@ -316,9 +316,6 @@ jobs:
             --disable PREEMPT_VOLUNTARY \
             --disable PREEMPT_NONE \
             --disable WERROR \
-            --disable DEBUG_INFO \
-            --disable DEBUG_INFO_DWARF4 \
-            --disable DEBUG_INFO_DWARF5 \
             --disable DEBUG_INFO_BTF \
             --disable DEBUG_INFO_BTF_MODULES \
             --disable HEADERS_INSTALL \
@@ -340,9 +337,6 @@ jobs:
               --disable CFI_ICALL_NORMALIZE_INTEGERS \
               || true
           fi
-
-          # 6.1+ 用 DEBUG_INFO_NONE 显式关掉调试信息（老内核没有这个符号，忽略即可）
-          ./scripts/config --enable DEBUG_INFO_NONE 2>/dev/null || true
 
           make ARCH=arm64 ${{ matrix.cc }} CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
 
