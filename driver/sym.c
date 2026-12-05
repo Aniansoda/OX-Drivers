@@ -5,6 +5,7 @@
 #include <linux/slab.h>
 #include <linux/string.h>
 #include <linux/kallsyms.h>
+#include <linux/kprobes.h>
 #include <linux/fs.h>
 
 #include "sym.h"
@@ -19,48 +20,33 @@ int (*ox_filp_close)(struct file *filp, fl_owner_t id);
 phys_addr_t *ox_memstart_addr;
 u64 *ox_kimage_voffset;
 
+/*
+ * 解析 kallsyms_lookup_name 的地址。
+ *
+ * 不能用"从 sprint_symbol 起逐 4 字节扫描"的老办法: 上限 0x400000 次,
+ * 每次都要跑一遍 sprint_symbol(查 kallsyms 表 + 格式化), 跑满就是几十秒,
+ * 全程占着 CPU, watchdog 直接判 soft lockup -> panic 重启。
+ *
+ * 改用临时 kprobe: register_kprobe() 内部靠 kallsyms 查符号名,
+ * 一次调用就能拿到地址, 耗时微秒级。
+ */
 unsigned long ox_kaddr_lookup_name(const char *name)
 {
-	char *buf;
-	char *needle;
-	unsigned long start;
-	unsigned long found = 0;
-	size_t needle_len;
-	int i;
+	struct kprobe kp;
+	unsigned long addr = 0;
 
 	if (!name || !*name)
 		return 0;
 
-	buf = kmalloc(0xff, GFP_KERNEL);
-	if (!buf)
+	memset(&kp, 0, sizeof(kp));
+	kp.symbol_name = name;
+
+	if (register_kprobe(&kp) < 0)
 		return 0;
 
-	needle = kmalloc(strlen(name) + 5, GFP_KERNEL);
-	if (!needle)
-	{
-		kfree(buf);
-		return 0;
-	}
-
-	strcpy(needle, name);
-	strcat(needle, "+0x0");
-	needle_len = strlen(needle);
-
-	start = (unsigned long)sprint_symbol & 0xffffffffff000000UL;
-
-	for (i = 0; i < 0x400000; i++, start += 4)
-	{
-		sprint_symbol(buf, start);
-		if (!strncmp(buf, needle, needle_len))
-		{
-			found = start;
-			break;
-		}
-	}
-
-	kfree(needle);
-	kfree(buf);
-	return found;
+	addr = (unsigned long)kp.addr;
+	unregister_kprobe(&kp);
+	return addr;
 }
 
 int ox_sym_init(void)
