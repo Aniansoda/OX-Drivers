@@ -100,13 +100,9 @@ static int ox_kp_handler(struct kprobe *p, struct pt_regs *regs)
 	if (!ur)
 		return 0;
 
-#ifdef __NR_ioctl
-	if (ur->syscallno != __NR_ioctl)
+	/* arm64 系统调用号在 x8，不依赖 pt_regs->syscallno 字段名 */
+	if (ur->regs[8] != 29)	/* __NR_ioctl */
 		return 0;
-#else
-	if (ur->regs[8] != 29)
-		return 0;
-#endif
 
 	if (ur->regs[2] != OX_FD_MAGIC)
 		return 0;

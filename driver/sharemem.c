@@ -65,10 +65,10 @@ static int ox_shared_pfn(unsigned long *pfn)
 		return *pfn ? 0 : -EFAULT;
 	}
 
-	if (!virt_addr_valid(p))
+	if (!virt_addr_valid((void *)p))
 		return -EFAULT;
 
-	*pfn = __pa(p) >> PAGE_SHIFT;
+	*pfn = __pa((void *)p) >> PAGE_SHIFT;
 	return pfn_valid(*pfn) ? 0 : -EFAULT;
 }
 

@@ -8,6 +8,9 @@
 
 int ox_perf_install(void);
 
+/* 激活后停掉计数，避免每次 ioctl 都触发 debug exception */
+void ox_perf_quiet(void);
+
 void ox_perf_remove(void);
 
 void ox_perf_handler(struct perf_event *event, struct perf_sample_data *data,
