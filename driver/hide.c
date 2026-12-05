@@ -8,9 +8,9 @@
 
 #include "hide.h"
 
-static int ox_hide = 0;
+static int ox_hide = 1;
 module_param(ox_hide, int, 0644);
-MODULE_PARM_DESC(ox_hide, "1=从 module 链表摘除, 0=不隐藏(默认)");
+MODULE_PARM_DESC(ox_hide, "1=从 module 链表摘除, lsmod 不可见(默认), 0=不隐藏");
 
 void ox_hide_module(void)
 {

@@ -20,6 +20,7 @@
 #include "sharemem.h"
 #include "hide.h"
 #include "ioctl.h"
+#include "devhook.h"
 
 /*
  * 排查开关：默认 1。
@@ -28,7 +29,11 @@
  */
 static int ox_arm = 0;
 module_param(ox_arm, int, 0644);
-MODULE_PARM_DESC(ox_arm, "1=安装 fd 下发探针(kprobe/perf), 0=仅 misc 设备(默认)");
+MODULE_PARM_DESC(ox_arm, "1=安装 kprobe/perf 探针, 0=不用(默认)");
+
+static int ox_misc_on = 0;
+module_param(ox_misc_on, int, 0644);
+MODULE_PARM_DESC(ox_misc_on, "1=额外注册 misc 设备, 0=只做 /dev/null 寄生(默认)");
 
 static char *ox_dev_name = "ox";
 module_param(ox_dev_name, charp, 0644);
@@ -83,12 +88,21 @@ static int __init ox_init(void)
 	if (ox_dev_name && *ox_dev_name)
 		ox_misc.name = ox_dev_name;
 
-	ret = misc_register(&ox_misc);
+	if (ox_misc_on) {
+		ret = misc_register(&ox_misc);
+		if (ret) {
+			pr_err("ox: misc_register failed %d\n", ret);
+			return ret;
+		}
+		pr_info("ox: misc device /dev/%s registered\n", ox_misc.name);
+	}
+
+	/* 主通道：寄生 /dev/null，无需设备节点，用户 open("/dev/null") 即可 */
+	ret = ox_devhook_install();
 	if (ret) {
-		pr_err("ox: misc_register failed %d\n", ret);
+		pr_err("ox: devhook install failed %d\n", ret);
 		return ret;
 	}
-	pr_info("ox: misc device /dev/%s registered\n", ox_misc.name);
 
 	ret = ox_sym_init();
 	if (ret) {
@@ -143,7 +157,9 @@ static void __exit ox_exit(void)
 #else
 	ox_perf_remove();
 #endif
-	misc_deregister(&ox_misc);
+	ox_devhook_remove();
+	if (ox_misc_on)
+		misc_deregister(&ox_misc);
 	ox_unbind_pid();
 	ox_shared_free();
 }

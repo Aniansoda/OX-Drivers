@@ -67,7 +67,12 @@ extern "C" {
 #define OX_OP_RELEASE       0x6b00u  /* 清 PageReserved + kfree 共享页 */
 
 /* 触发 fd 下发的魔数（do_vfs_ioctl 断点匹配 regs->regs[2]） */
-#define OX_DEV_MISC          "/dev/ox"
+/* 寄生通道：open /dev/null 即为驱动 fd（驱动 hook 了它的 inode->i_fop） */
+#define OX_DEV_MISC          "/dev/null"
+#define OX_DEV_OX            "/dev/ox"
+
+/* mmap 标记：必须与驱动 devhook.h 的 OX_MMAP_MAGIC_OFFSET 一致 */
+#define OX_MMAP_MAGIC_OFFSET 0x4F580000UL
 
 #define OX_FD_MAGIC         0x666u
 
@@ -214,6 +219,7 @@ static inline int ox_open(int any_fd)
 /* 主路径：直接打开 misc 设备（稳定，不依赖任何内核 hook） */
 static inline int ox_open_dev(const char *path)
 {
+    /* 必须 O_RDWR：MAP_SHARED 写映射要求 fd 可写 */
     return open(path ? path : OX_DEV_MISC, O_RDWR);
 }
 
@@ -259,7 +265,7 @@ static inline int ox_attach(OX_CTX *ctx, int any_fd, pid_t target_pid)
         return -1;
 
     void *p = mmap(NULL, OX_SHARED_SIZE, PROT_READ | PROT_WRITE,
-                   MAP_SHARED, fd, 0);
+                   MAP_SHARED, fd, OX_MMAP_MAGIC_OFFSET);
     if (p == MAP_FAILED)
     {
         close(fd);
