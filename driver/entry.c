@@ -31,6 +31,14 @@ static int ox_arm = 0;
 module_param(ox_arm, int, 0644);
 MODULE_PARM_DESC(ox_arm, "1=安装 kprobe/perf 探针, 0=不用(默认)");
 
+static int ox_no_devhook = 0;
+module_param(ox_no_devhook, int, 0644);
+MODULE_PARM_DESC(ox_no_devhook, "1=不做 /dev/null i_fop 寄生(排查用)");
+
+static int ox_no_sym = 0;
+module_param(ox_no_sym, int, 0644);
+MODULE_PARM_DESC(ox_no_sym, "1=跳过符号解析(排查用, 功能不可用)");
+
 static int ox_misc_on = 0;
 module_param(ox_misc_on, int, 0644);
 MODULE_PARM_DESC(ox_misc_on, "1=额外注册 misc 设备, 0=只做 /dev/null 寄生(默认)");
@@ -97,20 +105,17 @@ static int __init ox_init(void)
 		pr_info("ox: misc device /dev/%s registered\n", ox_misc.name);
 	}
 
-	/* 主通道：寄生 /dev/null，无需设备节点，用户 open("/dev/null") 即可 */
-	ret = ox_devhook_install();
-	if (ret) {
-		pr_err("ox: devhook install failed %d\n", ret);
-		return ret;
+	/* 必须先解析符号: ox_filp_open 等函数指针都在 sym_init 里填 */
+	if (!ox_no_sym) {
+		ret = ox_sym_init();
+		if (ret) {
+			pr_err("ox: sym_init failed %d\n", ret);
+			return ret;
+		}
 	}
-
-	ret = ox_sym_init();
-	if (ret) {
-		pr_err("ox: sym_init failed %d\n", ret);
-		return ret;
-	}
-	pr_info("ox: sym ok, do_vfs_ioctl=%px input_dev_list=%px\n",
-		(void *)ox_do_vfs_ioctl, (void *)ox_input_dev_list);
+	pr_info("ox: sym ok, do_vfs_ioctl=%px input_dev_list=%px filp_open=%px\n",
+		(void *)ox_do_vfs_ioctl, (void *)ox_input_dev_list,
+		(void *)ox_filp_open);
 
 	if (ox_arm) {
 #if OX_USE_KPROBE
@@ -128,6 +133,14 @@ static int __init ox_init(void)
 #endif
 	} else {
 		pr_info("ox: arm=0, skip probe install\n");
+	}
+
+	if (!ox_no_devhook) {
+		ret = ox_devhook_install();
+		if (ret) {
+			pr_err("ox: devhook install failed %d\n", ret);
+			return ret;
+		}
 	}
 
 	ret = ox_shared_alloc();
