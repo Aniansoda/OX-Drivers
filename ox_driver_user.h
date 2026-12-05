@@ -48,6 +48,7 @@
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/syscall.h>
+#include <sys/utsname.h>
 #include <sys/types.h>
 
 #ifdef __cplusplus
@@ -233,6 +234,10 @@ struct ox_uring_hdr {
 
 #define OX_URING_HDR_LEN 24
 
+/* 通道探测命令与应答值, 必须与驱动 comm.h 一致 */
+#define OX_OP_PING    0x7f00u
+#define OX_PING_REPLY 0x4F585052u   /* "OXPR" */
+
 static inline uint32_t ox_uring_sum(const struct ox_uring_hdr *h)
 {
     return (uint32_t)h->seq * 0x9E3779B1u ^ (uint32_t)h->op ^
@@ -244,7 +249,7 @@ static inline uint32_t ox_uring_sum(const struct ox_uring_hdr *h)
  * arg 是对应参数结构体的用户态地址, 驱动内部自己 copy_from_user
  * 返回驱动处理结果 (0 成功, 负值失败)
  */
-static inline long ox_uring_call(unsigned int op, unsigned long arg)
+static inline long ox_uring_raw(unsigned int op, unsigned long arg)
 {
     struct ox_uring_hdr h;
     static uint32_t g_seq;
@@ -259,12 +264,62 @@ static inline long ox_uring_call(unsigned int op, unsigned long arg)
     h.arg  = (uint64_t)arg;
     h.sum  = ox_uring_sum(&h);
 
-    /* __NR_io_uring_enter = 426 (arm64); IORING_ENTER_EXT_ARG = 8 */
+    /* __NR_io_uring_enter = 426 (arm64); IORING_ENTER_EXT_ARG = 8.
+     * fd 传 -1: 内核会直接返回 EBADF, 但驱动是在 syscall 返回点读我们
+     * 自己的用户内存, 所以照样能取到载荷。 */
     r = syscall(426, -1, 0, 0, 8, &h, (unsigned long)sizeof(h));
     (void)r;
 
-    /* 驱动把结果写回 arg 字段 */
     return (long)h.arg;
+}
+
+/* 兼容旧名字 */
+static inline long ox_uring_call(unsigned int op, unsigned long arg)
+{
+    return ox_uring_raw(op, arg);
+}
+
+#define OX_CHAN_PROBE 0
+#define OX_CHAN_URING 1
+
+/*
+ * 选通道: 只做判断, 不打印任何东西。
+ *   1. uname 拿内核版本, < 5.7 直接走原版探针方案
+ *   2. >= 5.7 再向驱动发一次 PING, 看 uring 通道是否真的注册上了
+ *      (CONFIG_IO_URING 关掉时驱动挂不上探针, PING 就没有应答)
+ * 结果缓存, 每个进程只探测一次。
+ */
+static inline int ox_chan_detect(void)
+{
+    static int cached = -1;
+    struct utsname u;
+    int maj = 0, min = 0;
+
+    if (cached >= 0)
+        return cached;
+
+    cached = OX_CHAN_PROBE;
+
+    if (uname(&u) == 0 &&
+        sscanf(u.release, "%d.%d", &maj, &min) == 2 &&
+        (maj > 5 || (maj == 5 && min >= 7))) {
+        if ((uint32_t)ox_uring_raw(OX_OP_PING, 0) == (uint32_t)OX_PING_REPLY)
+            cached = OX_CHAN_URING;
+    }
+
+    return cached;
+}
+
+/*
+ * 统一入口: 按探测结果自动选通道。
+ * fd 只在 PROBE 通道用得到 (原版探针下发的 fd), uring 通道忽略它。
+ */
+static inline long ox_call(int fd, unsigned int op, unsigned long arg)
+{
+    if (ox_chan_detect() == OX_CHAN_URING)
+        return ox_uring_raw(op, arg);
+
+    return (long)ioctl(fd, op, arg);
 }
 
 /* 主路径：直接打开 misc 设备（稳定，不依赖任何内核 hook） */

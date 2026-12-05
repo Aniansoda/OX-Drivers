@@ -27,13 +27,27 @@
  * ox_arm=0 时只做 init（符号解析 + 共享页 + 隐藏），不安装 kprobe/perf 探针，
  * 用于确认「卡死是否由探针引起」。
  */
-static int ox_arm = 0;
-module_param(ox_arm, int, 0644);
-MODULE_PARM_DESC(ox_arm, "1=安装 kprobe/perf 探针, 0=不用(默认)");
+/*
+ * 通讯通道默认值按内核版本定:
+ *   < 5.7  -> 原版 OX 方案 (perf 断点 / kprobe + anon_inode_getfd 下发 fd)
+ *   >= 5.7 -> io_uring_enter 寄生 (Windows 风格 kretprobe 夹带, 无 fd)
+ * 两侧都可以用参数强制覆盖。
+ */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 7, 0)
+#define OX_ARM_DEFAULT   0
+#define OX_PARAS_DEFAULT 1
+#else
+#define OX_ARM_DEFAULT   1
+#define OX_PARAS_DEFAULT 0
+#endif
 
-static int ox_paras = 1;
+static int ox_arm = OX_ARM_DEFAULT;
+module_param(ox_arm, int, 0644);
+MODULE_PARM_DESC(ox_arm, "1=原版探针下发 fd (<5.7 默认 1)");
+
+static int ox_paras = OX_PARAS_DEFAULT;
 module_param(ox_paras, int, 0644);
-MODULE_PARM_DESC(ox_paras, "1=io_uring_enter 寄生通道(默认) 0=关闭");
+MODULE_PARM_DESC(ox_paras, "1=io_uring 寄生 (>=5.7 默认 1)");
 
 static int ox_safe = 0;
 module_param(ox_safe, int, 0644);

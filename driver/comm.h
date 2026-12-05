@@ -15,6 +15,10 @@
 #define OX_OP_TOUCH_UNBIND  0x4500u
 #define OX_OP_TOUCH_BIND    0x4900u
 #define OX_OP_TOUCH_INJECT  0x5400u
+/* 通道探测: 不改任何状态, 只回一个固定值, 用于用户态静默判断 uring 是否可用 */
+#define OX_OP_PING          0x7f00
+#define OX_PING_REPLY       0x4F585052u	/* "OXPR" */
+
 #define OX_OP_RELEASE       0x6b00u
 
 #define OX_FD_MAGIC         0x666u

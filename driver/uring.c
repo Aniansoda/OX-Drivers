@@ -27,6 +27,8 @@
 #include "ioctl.h"
 #include "uring.h"
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0)
+
 /* ---------------- 载荷格式 (与用户态 ox_driver_user.h 保持一致) ---------------- */
 struct ox_uring_hdr {
 	u8  m[4];
@@ -174,3 +176,16 @@ void ox_uring_exit(void)
 	pr_info("ox: uring paras off, %llu reqs\n",
 		(unsigned long long)ox_uring_reqs);
 }
+
+#else /* < 5.4: 内核没有 io_uring, 留空桩保证入口可链接 */
+
+int ox_uring_init(void)
+{
+	return -ENOSYS;
+}
+
+void ox_uring_exit(void)
+{
+}
+
+#endif

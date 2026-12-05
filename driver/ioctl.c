@@ -83,6 +83,10 @@ static long ox_do_touch_inject(unsigned long arg)
 
 long ox_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 {
+	/* 探测请求: 任何时候都应答, 且不改变驱动状态 */
+	if (cmd == OX_OP_PING)
+		return OX_PING_REPLY;
+
 	if (ox_vertical != 1)
 		return -1;
 
