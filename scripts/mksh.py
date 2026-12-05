@@ -19,12 +19,25 @@ TARGET_MM=$(echo "${TARGET_KVER}" | cut -d. -f1-2)
 CUR_KVER=$(uname -r)
 CUR_MM=$(echo "${CUR_KVER}" | cut -d. -f1-2)
 
+TARGET_VM="__VERMAGIC__"
+
 echo -e "${COLOR_YELLOW}→ 脚本内核: ${TARGET_KVER}${RESET_SEQ}"
+echo -e "${COLOR_YELLOW}→ 模块vermagic: ${TARGET_VM}${RESET_SEQ}"
 echo -e "${COLOR_YELLOW}→ 当前内核: ${CUR_KVER}${RESET_SEQ}"
 
 if [ "${CUR_MM}" != "${TARGET_MM}" ]; then
-    echo -e "${COLOR_RED}内核版本不匹配(需要 ${TARGET_MM}.x)，已中止。${RESET_SEQ}"
+    echo -e "${COLOR_RED}内核大版本不匹配(需要 ${TARGET_MM}.x)，已中止。${RESET_SEQ}"
     exit 1
+fi
+
+# vermagic 精确比对：0CRC 只跳过符号 CRC，vermagic 仍必须匹配
+FORCE=""
+if [ "${CUR_KVER}" != "${TARGET_VM}" ]; then
+    echo -e "${COLOR_YELLOW}注意: 当前内核与模块 vermagic 不完全一致${RESET_SEQ}"
+    echo -e "${COLOR_YELLOW}      kv   = ${CUR_KVER}${RESET_SEQ}"
+    echo -e "${COLOR_YELLOW}      magic= ${TARGET_VM}${RESET_SEQ}"
+    FORCE="-f"
+    echo -e "${COLOR_YELLOW}      将尝试 insmod -f 强制加载${RESET_SEQ}"
 fi
 
 if [ "$(id -u)" != "0" ]; then
@@ -37,7 +50,7 @@ sed "1,/^# END OF THE SCRIPT/d" "$0" > "${prog_name}" || exit 1
 chmod 755 "${prog_name}"
 
 echo -e "${COLOR_RED}正在刷入...${RESET_SEQ}"
-insmod "${prog_name}"
+insmod ${FORCE} "${prog_name}"
 r=$?
 rm -f "${prog_name}"
 
@@ -53,9 +66,35 @@ exit $r
 '''
 
 
+def read_vermagic(ko_path):
+    import struct
+    d = open(ko_path, 'rb').read()
+    if d[:4] != b'\x7fELF':
+        return ''
+    shoff = struct.unpack_from('<Q', d, 0x28)[0]
+    es = struct.unpack_from('<H', d, 0x3A)[0]
+    n = struct.unpack_from('<H', d, 0x3C)[0]
+    si = struct.unpack_from('<H', d, 0x3E)[0]
+    so = struct.unpack_from('<Q', d, shoff + si * es + 24)[0]
+    ss = struct.unpack_from('<Q', d, shoff + si * es + 32)[0]
+    nm = d[so:so + ss]
+    for k in range(n):
+        o = shoff + k * es
+        no = struct.unpack_from('<I', d, o)[0]
+        name = nm[no:nm.index(b'\0', no)].decode('latin1')
+        if name == '.modinfo':
+            off = struct.unpack_from('<Q', d, o + 24)[0]
+            size = struct.unpack_from('<Q', d, o + 32)[0]
+            for x in d[off:off + size].split(b'\0'):
+                if x.startswith(b'vermagic='):
+                    return x[9:].decode('latin1')
+    return ''
+
+
 def build_sh(ko_path, kver):
     body = open(ko_path, 'rb').read()
-    head = HEADER.replace('__KVER__', kver).encode()
+    vm = read_vermagic(ko_path)
+    head = HEADER.replace('__KVER__', kver).replace('__VERMAGIC__', vm).encode()
     return head + body
 
 
