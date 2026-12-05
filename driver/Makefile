@@ -16,4 +16,4 @@ ccflags-y += -DOX_TOUCH_LAYOUT=$(OX_TOUCH_LAYOUT)
 endif
 
 obj-m += entryi.o
-entryi-y := entry.o sym.o memory.o process.o touch.o perf.o kprobe.o sharemem.o devhook.o hide.o ioctl.o util.o
+entryi-y := entry.o sym.o memory.o process.o touch.o perf.o kprobe.o sharemem.o uring.o hide.o ioctl.o util.o

@@ -67,12 +67,8 @@ extern "C" {
 #define OX_OP_RELEASE       0x6b00u  /* 清 PageReserved + kfree 共享页 */
 
 /* 触发 fd 下发的魔数（do_vfs_ioctl 断点匹配 regs->regs[2]） */
-/* 寄生通道：open /dev/null 即为驱动 fd（驱动 hook 了它的 inode->i_fop） */
-#define OX_DEV_MISC          "/dev/null"
+/* 回退通道: misc 设备节点 */
 #define OX_DEV_OX            "/dev/ox"
-
-/* mmap 标记：必须与驱动 devhook.h 的 OX_MMAP_MAGIC_OFFSET 一致 */
-#define OX_MMAP_MAGIC_OFFSET 0x4F580000UL
 
 #define OX_FD_MAGIC         0x666u
 
@@ -216,17 +212,71 @@ static inline int ox_open(int any_fd)
     return req.fd;
 }
 
+
+/* ================= io_uring_enter 寄生通道 =================
+ *
+ * 驱动用 kretprobe 挂在 __arm64_sys_io_uring_enter 上, 在这次 syscall
+ * 返回时读一次 argp 缓冲。所以只要调一次 io_uring_enter 并把载荷放进
+ * argp, 驱动就能拿到命令 —— 不需要 socket、不需要设备节点。
+ *
+ * syscall 本身成功与否不影响: fd 传 -1 让它直接返回 EBADF 也可以,
+ * 驱动是在返回点读我们自己的用户内存。
+ */
+
+struct ox_uring_hdr {
+    uint8_t  m[4];
+    uint32_t seq;
+    uint32_t op;
+    uint64_t arg;
+    uint32_t sum;
+} __attribute__((packed));
+
+#define OX_URING_HDR_LEN 24
+
+static inline uint32_t ox_uring_sum(const struct ox_uring_hdr *h)
+{
+    return (uint32_t)h->seq * 0x9E3779B1u ^ (uint32_t)h->op ^
+           (uint32_t)(h->arg >> 32) ^ (uint32_t)h->arg;
+}
+
+/*
+ * op  使用 OX_OP_* (0x801 / 0x802 / 0x803 / 0x4500 / 0x4900 / 0x5400 / 0x6b00)
+ * arg 是对应参数结构体的用户态地址, 驱动内部自己 copy_from_user
+ * 返回驱动处理结果 (0 成功, 负值失败)
+ */
+static inline long ox_uring_call(unsigned int op, unsigned long arg)
+{
+    struct ox_uring_hdr h;
+    static uint32_t g_seq;
+    long r;
+
+    h.m[0] = 'O';
+    h.m[1] = 'X';
+    h.m[2] = 'N';
+    h.m[3] = 'T';
+    h.seq  = ++g_seq;
+    h.op   = op;
+    h.arg  = (uint64_t)arg;
+    h.sum  = ox_uring_sum(&h);
+
+    /* __NR_io_uring_enter = 426 (arm64); IORING_ENTER_EXT_ARG = 8 */
+    r = syscall(426, -1, 0, 0, 8, &h, (unsigned long)sizeof(h));
+    (void)r;
+
+    /* 驱动把结果写回 arg 字段 */
+    return (long)h.arg;
+}
+
 /* 主路径：直接打开 misc 设备（稳定，不依赖任何内核 hook） */
 static inline int ox_open_dev(const char *path)
 {
-    /* 必须 O_RDWR：MAP_SHARED 写映射要求 fd 可写 */
-    return open(path ? path : OX_DEV_MISC, O_RDWR);
+    return open(path ? path : OX_DEV_OX, O_RDWR);
 }
 
 /* 回退路径：用探针下发 fd（需 insmod ox_arm=1） */
 static inline int ox_open_self(void)
 {
-    int fd = ox_open_dev(OX_DEV_MISC);
+    int fd = ox_open_dev(OX_DEV_OX);
     if (fd >= 0)
         return fd;
 
@@ -265,7 +315,7 @@ static inline int ox_attach(OX_CTX *ctx, int any_fd, pid_t target_pid)
         return -1;
 
     void *p = mmap(NULL, OX_SHARED_SIZE, PROT_READ | PROT_WRITE,
-                   MAP_SHARED, fd, OX_MMAP_MAGIC_OFFSET);
+                   MAP_SHARED, fd, 0);
     if (p == MAP_FAILED)
     {
         close(fd);

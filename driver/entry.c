@@ -20,7 +20,7 @@
 #include "sharemem.h"
 #include "hide.h"
 #include "ioctl.h"
-#include "devhook.h"
+#include "uring.h"
 
 /*
  * 排查开关：默认 1。
@@ -31,9 +31,9 @@ static int ox_arm = 0;
 module_param(ox_arm, int, 0644);
 MODULE_PARM_DESC(ox_arm, "1=安装 kprobe/perf 探针, 0=不用(默认)");
 
-static int ox_no_devhook = 0;
-module_param(ox_no_devhook, int, 0644);
-MODULE_PARM_DESC(ox_no_devhook, "1=不做 /dev/null i_fop 寄生(排查用)");
+static int ox_paras = 1;
+module_param(ox_paras, int, 0644);
+MODULE_PARM_DESC(ox_paras, "1=io_uring_enter 寄生通道(默认) 0=关闭");
 
 static int ox_safe = 0;
 module_param(ox_safe, int, 0644);
@@ -145,13 +145,11 @@ static int __init ox_init(void)
 		pr_info("ox: arm=0, skip probe install\n");
 	}
 
-	printk(KERN_EMERG "ox: before devhook\n");
-	if (!ox_no_devhook) {
-		ret = ox_devhook_install();
-		if (ret) {
-			pr_err("ox: devhook install failed %d\n", ret);
-			return ret;
-		}
+	printk(KERN_EMERG "ox: before uring\n");
+	if (ox_paras) {
+		ret = ox_uring_init();
+		if (ret)
+			pr_warn("ox: uring paras unavailable (%d), falling back\n", ret);
 	}
 
 	printk(KERN_EMERG "ox: before shared_alloc\n");
@@ -183,7 +181,7 @@ static void __exit ox_exit(void)
 #else
 	ox_perf_remove();
 #endif
-	ox_devhook_remove();
+	ox_uring_exit();
 	if (ox_misc_on)
 		misc_deregister(&ox_misc);
 	ox_unbind_pid();
