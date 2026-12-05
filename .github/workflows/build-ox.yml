@@ -489,6 +489,9 @@ jobs:
           esac
           mkdir -p dist ko
           cp "$KM" "ko/ox-${KV}.ko"
+          if [ -f kernel-src/drivers/ox/oxdiag.ko ]; then
+            cp kernel-src/drivers/ox/oxdiag.ko "ko/oxdiag-${KV}.ko"
+          fi
           python3 scripts/mksh.py "ko/ox-${KV}.ko" -o dist --fvm /tmp/fixvermagic
           # 校验: 行首标记必须存在, 且 sed 提取结果必须与 ko 逐字节一致
           python3 - "dist/ox-${KV}.sh" "ko/ox-${KV}.ko" <<'PY'
