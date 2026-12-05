@@ -35,6 +35,10 @@ static int ox_no_devhook = 0;
 module_param(ox_no_devhook, int, 0644);
 MODULE_PARM_DESC(ox_no_devhook, "1=不做 /dev/null i_fop 寄生(排查用)");
 
+static int ox_safe = 0;
+module_param(ox_safe, int, 0644);
+MODULE_PARM_DESC(ox_safe, "1=只做最小初始化(排查模块本身能否安全加载)");
+
 static int ox_no_sym = 0;
 module_param(ox_no_sym, int, 0644);
 MODULE_PARM_DESC(ox_no_sym, "1=跳过符号解析(排查用, 功能不可用)");
@@ -91,7 +95,13 @@ static int __init ox_init(void)
 	mutex_init(&ox_touch_lock);
 	mutex_init(&ox_coord_lock);
 
-	pr_info("ox: init start, arm=%d\n", ox_arm);
+	/* KERN_EMERG: 保证不被 loglevel 过滤, 卡死前一定能在 dmesg 看到 */
+	printk(KERN_EMERG "ox: init start, safe=%d arm=%d\n", ox_safe, ox_arm);
+
+	if (ox_safe) {
+		printk(KERN_EMERG "ox: safe mode, skip everything\n");
+		return 0;
+	}
 
 	if (ox_dev_name && *ox_dev_name)
 		ox_misc.name = ox_dev_name;
@@ -113,7 +123,7 @@ static int __init ox_init(void)
 			return ret;
 		}
 	}
-	pr_info("ox: sym ok, do_vfs_ioctl=%px input_dev_list=%px filp_open=%px\n",
+	printk(KERN_EMERG "ox: sym ok, do_vfs=%px input_list=%px filp_open=%px\n",
 		(void *)ox_do_vfs_ioctl, (void *)ox_input_dev_list,
 		(void *)ox_filp_open);
 
@@ -135,6 +145,7 @@ static int __init ox_init(void)
 		pr_info("ox: arm=0, skip probe install\n");
 	}
 
+	printk(KERN_EMERG "ox: before devhook\n");
 	if (!ox_no_devhook) {
 		ret = ox_devhook_install();
 		if (ret) {
@@ -143,6 +154,7 @@ static int __init ox_init(void)
 		}
 	}
 
+	printk(KERN_EMERG "ox: before shared_alloc\n");
 	ret = ox_shared_alloc();
 	if (ret)
 	{
@@ -154,11 +166,12 @@ static int __init ox_init(void)
 		return ret;
 	}
 
-	pr_info("ox: shared page ok, pfn=%lu\n",
+	printk(KERN_EMERG "ox: shared page ok, pfn=%lu\n",
 		(unsigned long)__pa(ox_shared) >> PAGE_SHIFT);
 
+	printk(KERN_EMERG "ox: before hide\n");
 	ox_hide_module();
-	pr_info("ox: init done\n");
+	printk(KERN_EMERG "ox: init done\n");
 
 	return 0;
 }

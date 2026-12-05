@@ -16,6 +16,17 @@
 #include "sharemem.h"
 #include "sym.h"
 
+/*
+ * 跨小版本加载时, struct file / struct inode 的字段偏移由编译期头文件决定。
+ * 一旦与运行时内核布局不符, 读 f_inode / f_op 会拿到垃圾指针, 随后
+ * inode->i_fop 的解引用直接 oops。这里先做地址合法性判断, 宁可放弃寄生
+ * 也不要写坏内存。
+ */
+static bool ox_kptr(const void *p)
+{
+	return (unsigned long)p >= 0xffff000000000000UL;
+}
+
 static struct file_operations ox_null_fops;
 static const struct file_operations *ox_inode_fop_orig;
 static struct inode *ox_null_inode;
@@ -83,8 +94,9 @@ int ox_devhook_install(void)
 
 	inode = f->f_inode;
 	real = f->f_op;
-	if (!inode || !real) {
-		pr_err("ox: no inode/fops on %s\n", OX_HOOK_PATH);
+	if (!ox_kptr(inode) || !ox_kptr(real)) {
+		pr_err("ox: inode/fops not kernel pointers (inode=%px fop=%px), layout mismatch\n",
+		       inode, real);
 		if (ox_filp_close) ox_filp_close(f, NULL);
 		return -EIO;
 	}
