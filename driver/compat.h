@@ -79,7 +79,6 @@ extern u64 *ox_kimage_voffset;
 #define ox_mmap_read_unlock(mm) up_read(&(mm)->mmap_sem)
 #endif
 
-/* 4.9 起就是 5 参数（含 context），全版本统一 */
 #define OX_PERF_CREATE(attr, cpu, task, handler) \
 	perf_event_create_kernel_counter(attr, cpu, task, handler, NULL)
 
@@ -89,12 +88,6 @@ extern u64 *ox_kimage_voffset;
 #define OX_USE_ANON_GETFILE 0
 #endif
 
-/* fd 下发机制：4.x/5.4 用 perf 硬件断点，5.10+ 用 kprobe
- *   4.9 / 4.14 / 4.19 / 5.4   perf HW_BREAKPOINT_X  on do_vfs_ioctl
- *   5.10                      kprobe               on do_vfs_ioctl
- *   5.15 / 6.1 / 6.6          kprobe               on el0_svc_common
- * do_vfs_ioctl 在 5.11 被删除，5.15+ 必须换 el0_svc_common。
- */
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
 #define OX_USE_KPROBE 1
 #else
