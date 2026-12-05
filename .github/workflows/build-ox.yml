@@ -316,6 +316,10 @@ jobs:
             --disable PREEMPT_VOLUNTARY \
             --disable PREEMPT_NONE \
             --disable WERROR \
+            --disable DEBUG_INFO \
+            --disable DEBUG_INFO_DWARF4 \
+            --disable DEBUG_INFO_DWARF5 \
+            --disable DEBUG_INFO_NONE \
             --disable DEBUG_INFO_BTF \
             --disable DEBUG_INFO_BTF_MODULES \
             --disable HEADERS_INSTALL \
@@ -392,6 +396,21 @@ jobs:
             > /tmp/build.log 2>&1 \
             || { echo "=== build FAILED ==="; tail -80 /tmp/build.log; exit 1; }
           ls -lh drivers/ox/ox.ko
+
+      - name: Strip debug info
+        run: |
+          set -eu
+          KO=kernel-src/drivers/ox/ox.ko
+          ls -lh "$KO"
+          if command -v aarch64-linux-gnu-strip >/dev/null 2>&1; then
+            aarch64-linux-gnu-strip --strip-debug "$KO" || true
+          elif command -v llvm-strip >/dev/null 2>&1; then
+            llvm-strip --strip-debug "$KO" || true
+          else
+            strip --strip-debug "$KO" || true
+          fi
+          echo "strip 后:"
+          ls -lh "$KO"
 
       - name: Zero __versions
         if: matrix.zero_versions

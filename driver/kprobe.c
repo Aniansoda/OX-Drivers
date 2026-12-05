@@ -27,6 +27,10 @@
 #include "sym.h"
 
 static struct kprobe ox_kp;
+static atomic_t ox_fd_done = ATOMIC_INIT(0);
+static atomic_t ox_kp_armed = ATOMIC_INIT(0);
+static char ox_kp_sym[64];
+static int ox_kp_registered;
 
 static int ox_make_fd(void)
 {
