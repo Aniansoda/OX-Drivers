@@ -83,6 +83,9 @@ struct modinfo_loc {
 	uint64_t sh;		/* 段头在文件内的偏移 */
 	uint64_t off;
 	uint64_t size;
+	uint64_t shoff;		/* 段表起始 */
+	uint16_t es;		/* 段表项大小 */
+	uint16_t n;		/* 段数量 */
 };
 
 static int find_modinfo(const unsigned char *buf, size_t len,
@@ -123,6 +126,9 @@ static int find_modinfo(const unsigned char *buf, size_t len,
 			ml->sh = h;
 			ml->off = rd64(buf + h + 0x18);
 			ml->size = rd64(buf + h + 0x20);
+			ml->shoff = shoff;
+			ml->es = es;
+			ml->n = n;
 			if (ml->off + ml->size > len)
 				return -1;
 			return 0;
@@ -254,6 +260,13 @@ int main(int argc, char **argv)
 
 	pos = ml.off;
 	end = ml.off + ml.size;
+
+	/*
+	 * 先按常规方式重建(保留所有条目)。
+	 * 如果放不下(新 vermagic 更长), 再丢弃 parm= 描述重新拼一次:
+	 * parm= 只是 sysfs 里显示的参数说明文本, 删掉不影响模块功能,
+	 * 但能腾出两百多字节, 让整段可以原地写入而不必搬到文件末尾。
+	 */
 	while (pos < end) {
 		const unsigned char *e = buf + pos;
 		size_t elen = strnlen((const char *)e, end - pos);
@@ -274,6 +287,72 @@ int main(int argc, char **argv)
 	}
 	while (bn & 7)
 		blob[bn++] = 0;
+
+	if (bn > ml.size) {
+		size_t b2 = 0;
+
+		pos = ml.off;
+		while (pos < end) {
+			const unsigned char *e = buf + pos;
+			size_t elen = strnlen((const char *)e, end - pos);
+
+			if (elen == 0)
+				break;
+			if (strncmp((const char *)e, "parm=", 5) == 0) {
+				/* 丢弃参数描述 */
+			} else if (strncmp((const char *)e, tag, taglen) == 0) {
+				b2 += (size_t)snprintf((char *)blob + b2,
+						       ml.size + devlen + suflen + 256 - b2,
+						       "%s%s%s", tag, release,
+						       (const char *)sufbuf) + 1;
+			} else {
+				memcpy(blob + b2, e, elen);
+				b2 += elen;
+				blob[b2++] = 0;
+			}
+			pos += elen + 1;
+		}
+		while (b2 & 7)
+			blob[b2++] = 0;
+		fprintf(stderr, "  丢弃 parm= 描述以腾出空间: %llu -> %llu 字节\n",
+			(unsigned long long)bn, (unsigned long long)b2);
+		bn = b2;
+	}
+
+	/*
+	 * 优先原地扩展: 若 .modinfo 段尾部到下一个段之间有空隙,
+	 * 直接在原位写入并只改 sh_size, 保持段位置不变。
+	 * 内核 module_add_modinfo_attrs() 遍历该段时对位置更"无感",
+	 * 比把段搬到文件末尾安全得多。
+	 */
+	{
+		uint64_t next_off = len;
+		uint16_t k;
+
+		for (k = 0; k < ml.n; k++) {
+			uint64_t o = ml.shoff + (uint64_t)k * ml.es;
+			uint64_t soff = rd64(buf + o + 0x18);
+
+			if (soff > ml.off && soff < next_off)
+				next_off = soff;
+		}
+
+		if (ml.off + bn <= next_off) {
+			memcpy(buf + ml.off, blob, bn);
+			wr64(buf + ml.sh + 0x20, bn);
+			fd = open(argv[1], O_WRONLY | O_TRUNC);
+			if (fd < 0) { free(blob); free(buf); return 1; }
+			if (write(fd, buf, len) != (ssize_t)len) {
+				close(fd); free(blob); free(buf); return 1;
+			}
+			close(fd);
+			fprintf(stderr, "原地扩展 .modinfo 完成（段 %llu -> %llu 字节，文件大小不变）\n",
+				(unsigned long long)ml.size, (unsigned long long)bn);
+			free(blob);
+			free(buf);
+			return 0;
+		}
+	}
 
 	{
 		size_t newoff = (len + 7) & ~(size_t)7;
