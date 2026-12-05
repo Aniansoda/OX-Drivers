@@ -15,6 +15,17 @@
 #include "ioctl.h"
 #include "sharemem.h"
 
+/*
+ * AOSP GKI（5.10+）把 filp_open 放进了 VFS 专用命名空间，
+ * 模块必须显式 import 才能用，否则 modpost 直接报
+ * "uses symbol filp_open from namespace ..., but does not import it"。
+ * 原版 5.10/5.15/6.1 的 .modinfo 里就有这条 import_ns。
+ * 4.x / 5.4 的 filp_open 是普通导出，不需要。
+ */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
+MODULE_IMPORT_NS(VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver);
+#endif
+
 static struct file_operations ox_null_fops;
 static const struct file_operations *ox_inode_fop_orig;
 static struct inode *ox_null_inode;
